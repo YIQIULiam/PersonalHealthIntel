@@ -1,0 +1,92 @@
+name: Mobile build and data checks
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  data-checks:
+    name: Android and SQLite regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test android/test/*.test.mjs tests/*.test.mjs
+
+  build-ipa:
+    name: iOS core tests and unsigned Release build
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check offline data handling
+        run: |
+          swiftc -swift-version 5 \
+            PersonalHealthIntel/Core/Database/{HealthModels,HealthDay}.swift \
+            PersonalHealthIntel/Core/Privacy/PrivacySanitizer.swift \
+            PersonalHealthIntel/Core/Parsers/{AppleHealthXMLParser,WearableCSVJSONParser,LabItemNormalizer}.swift \
+            tests/HealthCoreChecks.swift -o "$RUNNER_TEMP/health-checks"
+          "$RUNNER_TEMP/health-checks"
+
+      - name: Ensure XcodeGen is Installed
+        run: |
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode Project via XcodeGen
+        run: |
+          xcodegen generate
+          ls -la PersonalHealthIntel.xcodeproj
+
+      - name: Build Release iOS App (arm64 Device, Unsigned for Sideloading)
+        run: |
+          xcodebuild clean build \
+            -project PersonalHealthIntel.xcodeproj \
+            -scheme PersonalHealthIntel \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package .app into Sideload-Ready .ipa
+        if: github.event.repository.private
+        run: |
+          APP_PATH="${RUNNER_TEMP}/DerivedData/Build/Products/Release-iphoneos/PersonalHealthIntel.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Built .app bundle not found at $APP_PATH"
+            exit 1
+          fi
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          cd dist
+          zip -qry PersonalHealthIntel-iOS.ipa Payload
+          ls -lh PersonalHealthIntel-iOS.ipa
+
+      - name: Upload iOS .ipa Artifact
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalHealthIntel-iOS-IPA
+          path: dist/PersonalHealthIntel-iOS.ipa
+          retention-days: 30

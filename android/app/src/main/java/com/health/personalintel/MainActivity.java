@@ -1,0 +1,211 @@
+package com.health.personalintel;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.*;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.*;
+import org.json.*;
+
+/** Serve only the bundled origin. No external navigation or network permission. */
+public final class MainActivity extends Activity {
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+    private static final int DOCUMENT = 1, TABLE = 2, TEMPLATE = 3;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private FrameLayout frame;
+    private WebView web;
+    private Vault vault;
+    private String template;
+
+    @Override @SuppressLint("SetJavaScriptEnabled")
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        vault = new Vault(this);
+        frame = new FrameLayout(this);
+        web = new WebView(this);
+        frame.addView(web);
+        setContentView(frame);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets edges = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            setRecentsScreenshotEnabled(false);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+        }
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        theme(false);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setSaveFormData(false);
+        settings.setSupportZoom(false);
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                String url = req.getUrl().toString();
+                if (url.startsWith(ORIGIN)) {
+                    String name = url.substring(ORIGIN.length());
+                    if (name.matches("[a-z0-9-]+\\.(html|mjs|css)")) {
+                        String mime = name.endsWith(".mjs") ? "text/javascript"
+                            : name.endsWith(".css") ? "text/css" : "text/html";
+                        try {
+                            return new WebResourceResponse(mime, "utf-8", getAssets().open(name));
+                        } catch (IOException ignored) { }
+                    }
+                }
+                return new WebResourceResponse("text/plain", "utf-8", null);
+            }
+        });
+        web.addJavascriptInterface(new Bridge(), "Journal");
+        web.loadUrl(ORIGIN + "index.html");
+    }
+
+    private void theme(boolean dark) {
+        int color = Color.parseColor(dark ? "#10191B" : "#F4F6F3");
+        frame.setBackgroundColor(color);
+        web.setBackgroundColor(color);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : flags, flags);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(dark ? 0 :
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        }
+    }
+
+    @Override public void onBackPressed() { back(); }
+
+    private void back() {
+        web.evaluateJavascript("window.goBack && window.goBack()", result -> {
+            if (!"true".equals(result)) moveTaskToBack(true);
+        });
+    }
+
+    @Override protected void onDestroy() {
+        io.shutdownNow();
+        frame.removeView(web);
+        web.destroy();
+        super.onDestroy();
+    }
+
+    final class Bridge {
+        @JavascriptInterface public String load() {
+            try { return vault.load(); } catch (Exception e) { return null; }
+        }
+        @JavascriptInterface public boolean save(String text) {
+            try { vault.commit(text); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void dark(boolean enabled) {
+            runOnUiThread(() -> theme(enabled));
+        }
+        @JavascriptInterface public void discard(String id) { vault.discard(id); }
+        @JavascriptInterface public void preview(String id, boolean pdf) {
+            io.execute(() -> {
+                try {
+                    byte[] data = vault.read(id);
+                    Preview.open(MainActivity.this, data, pdf);
+                } catch (Exception e) { feedback("无法打开附件，请检查原件"); }
+            });
+        }
+        @JavascriptInterface public void choose(boolean table) {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                if (!table) intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                launch(intent, table ? TABLE : DOCUMENT);
+            });
+        }
+        @JavascriptInterface public void exportTemplate(String csv) {
+            runOnUiThread(() -> {
+                template = csv;
+                launch(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv")
+                    .putExtra(Intent.EXTRA_TITLE, "wearable.csv"), TEMPLATE);
+            });
+        }
+    }
+
+    private void launch(Intent intent, int code) {
+        try { startActivityForResult(intent, code); }
+        catch (ActivityNotFoundException e) { feedback("未找到系统文件选择器"); }
+    }
+
+    void feedback(String text) {
+        runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+    }
+
+    private void deliver(String kind, String value) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) web.evaluateJavascript("window.receiveFile(" + JSONObject.quote(kind)
+                + "," + JSONObject.quote(value) + ")", null);
+        });
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (!"content".equals(uri.getScheme())) return;
+        io.execute(() -> {
+            try {
+                if (request == TEMPLATE) {
+                    if (template == null) return;
+                    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                        out.write(("\uFEFF" + template).getBytes(StandardCharsets.UTF_8));
+                    }
+                    feedback("模板已保存");
+                    return;
+                }
+                byte[] bytes = readBounded(uri, request == TABLE ? 4 : 16);
+                if (request == TABLE) {
+                    deliver("table", new String(bytes, StandardCharsets.UTF_8));
+                } else if (request == DOCUMENT) {
+                    boolean pdf = new String(bytes, 0, Math.min(5, bytes.length),
+                        StandardCharsets.US_ASCII).equals("%PDF-");
+                    if (!pdf && !Preview.isImage(bytes)) {
+                        feedback("请选择有效的图片或 PDF");
+                        return;
+                    }
+                    deliver(pdf ? "PDF" : "图片", vault.stage(bytes));
+                }
+            } catch (EOFException e) { feedback(e.getMessage()); }
+            catch (Exception e) { feedback("文件处理失败，请检查文件与可用空间"); }
+        });
+    }
+
+    private byte[] readBounded(Uri uri, int megabytes) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[32768];
+            int count;
+            while ((count = in.read(chunk)) != -1) {
+                if (buffer.size() + count > megabytes * 1024 * 1024)
+                    throw new EOFException("文件超过 " + megabytes + " MB，请选择较小的文件");
+                buffer.write(chunk, 0, count);
+            }
+            return buffer.toByteArray();
+        }
+    }
+}

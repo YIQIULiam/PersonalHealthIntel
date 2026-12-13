@@ -1,0 +1,57 @@
+# Xcode & macOS
+build/
+DerivedData/
+*.xcuserdata
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+release/
+.DS_Store
+
+# Generated Xcode project (can also be committed or regenerated via xcodegen)
+PersonalHealthIntel.xcodeproj/project.xcworkspace/
+PersonalHealthIntel.xcodeproj/xcuserdata/
+
+# Windows / IDE
+Thumbs.db
+.vscode/
+.idea/
+
+# Android release materials stay outside the repository
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.dpapi
+node_modules/
+*.pfx
+*.mobileprovision
+*.p8
+*.pem
+*.key
+local.properties
+.env
+.env.*
+
+# Local development notes and usage records
+/docs/review.html
+PersonalHealthIntel-Usage*.csv
+
+# Private health archives, device exports and local databases
+/private/
+/exports/
+export.xml
+export_cda.xml
+apple_health_export/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
