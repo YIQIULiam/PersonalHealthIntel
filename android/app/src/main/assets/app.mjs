@@ -3,12 +3,15 @@ import { renderPage, archiveRows } from './views.mjs';
 import { renderSheet } from './sheets.mjs';
 import { paintOrbit } from './orbit.mjs';
 import { parseWearables, csvTemplate } from './wearable.mjs';
+import { analysisInput, analysisReport } from './insights.mjs';
+import { drawCode, selectApple } from './apple.mjs';
 
 const el = selector => document.querySelector(selector);
 const screen = el('#screen'), overlay = el('#overlay'), bridge = window.Journal;
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
 const s = {tab:'today',today:dayKey(),day:dayKey(),count:14,key:'sleepTotalMins',query:'',filter:'全部'};
 const copy = value => JSON.parse(JSON.stringify(value));
+const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
 let j, modal, timer;
 
 function notice(text) {
@@ -38,11 +41,23 @@ function sheet(position) {
   overlay.innerHTML = modal ? renderSheet(j,s,modal) : '';
   if (modal) {
     el('.sheet-body').scrollTop = scroll;
+    if (modal.qr && el('#qr')) {
+      const current=modal;
+      drawCode(modal.qr,el('#qr')).catch(()=>{
+        if(current!==modal) return;
+        bridge.stopApple();
+        modal.qr=null;
+        modal.error='二维码生成失败，请选择本机文件';
+        sheet(0);
+      });
+    }
     for (const input of overlay.querySelectorAll('[data-input^="extra."]'))
       input.value = modal.extras?.[input.dataset.input] || '';
   }
 }
 function close() {
+  if (modal?.kind==='import') bridge.stopApple?.();
+  if (modal?.kind==='ai' && modal.sending) bridge.cancelAnalysis();
   if (modal?.staged) bridge.discard(modal.staged);
   const parent = modal?.parent;
   modal = parent;
@@ -76,9 +91,11 @@ function open(kind,arg='',date=s.tab==='today'?s.day:s.today) {
     if (!original && kind==='record') item.labs = [];
   }
   if (item && !item.id && Array.isArray(list))
-    item.id = Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
+    item.id = newId();
   if (modal) modal.scroll = el('.sheet-body').scrollTop;
   modal = {kind,item,key,existing:Boolean(original),limit:30,parent:modal};
+  if(kind==='ai') Object.assign(modal,{selected:['body','mood'],count:s.count,keyStatus:bridge.keyStatus()});
+  if(kind==='notices') bridge.notices();
   sheet(0);
   el('.sheet').classList.add('enter');
 }
@@ -95,7 +112,7 @@ function save(remove=false) {
       item[key] = [...new Set([...(item[key] || []),value.trim()])];
     }
   }
-  const next = kind==='import' ? mergeDays(j,rows) : update(j,kind,item,remove);
+  const next = kind==='import' ? mergeDays(j,rows,Boolean(modal.appleRows)) : update(j,kind,item,remove);
   commit(next);
   if (!remove && s.tab==='today' && item?.date) s.day = item.date;
   if (!remove && kind==='record') { s.query=''; s.filter='全部'; }
@@ -168,6 +185,29 @@ function handleCommand(node) {
     case 'close': return exit();
     case 'save': return save();
     case 'resume': return exit();
+    case 'setupKey': return bridge.setupKey();
+    case 'aiPeriod': modal.count=Number(arg); modal.error=null; break;
+    case 'aiToggle': {
+      const values=new Set(modal.selected);
+      if(values.has(arg)) values.delete(arg); else values.add(arg);
+      modal.selected=[...values]; modal.error=null; break;
+    }
+    case 'analyze': {
+      if(modal.kind!=='ai' || modal.sending) return;
+      const text=analysisInput(j,s.today,modal.count,modal.selected);
+      if(!text) return notice('请选择有数据的项目');
+      if(text!==el('.summary').textContent) { sheet(0); return notice('内容有更新，请重新核对'); }
+      modal.sending=true; modal.error=null;
+      sheet(0); return bridge.analyze(text);
+    }
+    case 'scan':
+    case 'appleFile': {
+      bridge.stopApple();
+      Object.assign(modal,{qr:null,waiting:cmd==='scan',error:null,progress:null});
+      sheet(0);
+      return cmd==='scan' ? bridge.receiveApple() : bridge.chooseApple();
+    }
+    case 'applePeriod': selectApple(modal,s,Number(arg));modal.limit=30;return sheet(0);
     case 'delete': modal.scroll=el('.sheet-body').scrollTop; modal.confirm='delete'; return sheet(0);
     case 'confirm': return modal.confirm==='delete' ? save(true) : close();
     case 'active': binding('active').set(arg==='true'); break;
@@ -218,7 +258,36 @@ function handleCommand(node) {
 }
 
 window.receiveFile = (kind,value) => {
-  if (kind==='table') {
+  if(kind==='notices') {
+    if(modal?.kind!=='notices') return;
+    modal.notices=value;
+  } else if(kind==='keyState' || kind.startsWith('ai')) {
+    if(modal?.kind!=='ai') return;
+    if(kind==='keyState') { modal.keyStatus=value;modal.error=null; }
+    else if(!modal.sending) return;
+    else {
+      modal.sending=false;
+      if(kind==='aiError') modal.error=value;
+      if(kind==='aiAnswer') {
+        modal={kind:'report',item:analysisReport(modal,value,s.today,newId()),parent:modal.parent};
+      }
+    }
+  } else if(kind.startsWith('apple')) {
+    if(modal?.kind!=='import') return;
+    if(kind==='appleUrl') modal.qr=value;
+    if(kind==='appleProgress') {modal.progress=Number(value);modal.qr=null;}
+    if(kind==='appleError') {modal.error=value;modal.qr=null;modal.progress=null;}
+    if(kind==='appleRows') {
+      try {
+        const rows=JSON.parse(value);
+        mergeDays(j,rows,true);
+        modal.appleRows=rows;modal.qr=null;modal.progress=null;modal.waiting=false;
+        selectApple(modal,s,0);
+      } catch(e) {
+        modal.error='数据校验失败。没有更改原有记录。';
+      }
+    }
+  } else if (kind==='table') {
     if (modal?.kind!=='import') return;
     try {
       const rows = parseWearables(value);

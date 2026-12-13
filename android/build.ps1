@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1+ or pwsh, JDK 17 and Android SDK 35.
+# Windows PowerShell 5.1+ or pwsh, JDK 17 and Android SDK 35 and Node.js 24+.
 [CmdletBinding()]
 param(
     [string]$JavaHome = $env:JAVA_HOME,
@@ -23,7 +23,7 @@ $src = "$PSScriptRoot\app\src\main"
 $sign = "$root\signing"
 $out = "$PSScriptRoot\build"
 $dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'release'
-$apk = "$dist\PersonalHealthIntel-Android-1.0.0.apk"
+$apk = "$dist\PersonalHealthIntel-Android-1.1.0.apk"
 foreach ($file in @("$JavaHome\bin\javac.exe","$bt\aapt2.exe","$bt\lib\d8.jar","$bt\lib\apksigner.jar",$platform)) {
     if (!(Test-Path -LiteralPath $file)) { throw "Required tool is missing: $file" }
 }
@@ -34,8 +34,13 @@ function Invoke-BuildTool([string]$Program, [string[]]$Arguments) {
 # Use a fresh output directory to avoid carrying stale classes into the APK.
 $work = Join-Path $out ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path "$work\classes","$work\dex",$sign,$dist | Out-Null
+$web = "$PSScriptRoot\web"
+if (!(Test-Path -LiteralPath "$web\node_modules\esbuild\package.json") -or !(Test-Path -LiteralPath "$web\node_modules\@noble\ciphers\package.json") -or !(Test-Path -LiteralPath "$web\node_modules\qrcode-generator\package.json")) {
+    Invoke-BuildTool "npm.cmd" @('ci','--prefix',$web,'--ignore-scripts','--no-audit','--no-fund')
+}
+Invoke-BuildTool "node.exe" @("$web\build.mjs","$work\web-assets")
 Invoke-BuildTool "$bt\aapt2.exe" @('compile','--dir',"$src\res",'-o',"$work\resources.zip")
-Invoke-BuildTool "$bt\aapt2.exe" @('link','-o',"$work\unsigned.apk",'-I',$platform,'--manifest',"$src\AndroidManifest.xml",'-A',"$src\assets","$work\resources.zip")
+Invoke-BuildTool "$bt\aapt2.exe" @('link','-o',"$work\unsigned.apk",'-I',$platform,'--manifest',"$src\AndroidManifest.xml",'-A',"$src\assets",'-A',"$work\web-assets","$work\resources.zip")
 $files = @(Get-ChildItem "$src\java" -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 Invoke-BuildTool "$JavaHome\bin\javac.exe" (@('-encoding','UTF-8','--release','8','-classpath',$platform,'-d',"$work\classes") + $files)
 Invoke-BuildTool "$JavaHome\bin\jar.exe" @('cf',"$work\classes.jar",'-C',"$work\classes",'.')

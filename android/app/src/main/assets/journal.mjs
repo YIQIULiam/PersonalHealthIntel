@@ -105,10 +105,14 @@ export function update(j, kind, item, remove = false) {
   if (!remove) list.unshift(item);
   return {...j,[field]:list.sort(byDate)};
 }
-export function mergeDays(j, rows) {
+export function mergeDays(j, rows, replaceSleep=false) {
   const days = {...j.days};
   for (const row of rows) {
-    const merged = {...days[row.date], ...row};
+    const base = {...days[row.date]};
+    if (replaceSleep && row.sleepTotalMins!=null) {
+      for (const key of ['deepSleepMins','lightSleepMins','remSleepMins']) delete base[key];
+    }
+    const merged = {...base, ...row};
     validate(merged,'metric');
     days[row.date] = merged;
   }

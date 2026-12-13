@@ -14,6 +14,7 @@ export function html(strings, ...args) {
   return new Markup(strings.reduce((out, str, i) => out + escape(args[i-1]) + str, ''));
 }
 const paths = {
+  qr:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h-3z M21 14v4h-1 M14 21h3 M21 21h-.1',
   today:'M4 4h6v7H4z M14 4h6v4h-6z M14 12h6v8h-6z M4 15h6v5H4z',
   trend:'M3 19V5 M3 19h18 M6 14l5-5 4 3 6-8 M16 4h5v5',
   records:'M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z M3 9h18 M9 14.5h6 M12 11.5v6',

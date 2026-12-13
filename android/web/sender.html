@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>发送 Apple 健康数据 · 智健档案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f3;color:#122e30;font:16px/1.65 -apple-system,BlinkMacSystemFont,sans-serif}main{padding:8vh 22px 32px;margin:auto;max-width:490px}
+header{letter-spacing:.06em;font-size:14px;font-weight:600;margin-bottom:22px}section{background:radial-gradient(ellipse at 100% 0,#276066,#102c30 76%);padding:30px 23px;border-radius:28px;color:#fff}
+svg{color:#99f0cf;width:52px;margin-bottom:18px}h1{font-size:26px;line-height:1.4;margin:0}p{color:#cee0dc;margin:14px 0}label{display:block;border-radius:30px;padding:14px;text-align:center;background:#9deed1;color:#0e3531;font-weight:bold;margin:26px 0 0}
+progress{width:100%;accent-color:#9deed1}aside{margin:24px 6px;font-size:14px;color:#516867}aside b{display:block;color:#122e30;margin-bottom:8px}[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<header>智健档案　／　局域网传输</header>
+<section>
+<svg viewBox="0 0 48 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"><path d="M2 17h12L20 3l7 26 5-12h14"/></svg>
+<h1 id="heading">发送 Apple 健康数据</h1>
+<p id="message" role="status">选择 ZIP 后，文件将分块加密并直接传给扫码配对的手机。请只在信任的 Wi-Fi 下使用。</p>
+<progress hidden id="progress" value="0" max="1"></progress>
+<label id="select">选择 ZIP 并发送<input hidden type="file" accept=".zip,application/zip,application/x-zip-compressed" id="file"></label>
+</section>
+<aside><b>如何获得 ZIP 文件</b>打开「健康」，轻点右上角头像，选择「导出所有健康数据」。导出后点「存储到文件」，回来直接选取压缩包，无需解压。<br><br>单个文件最多 1 GB。这一步不会向 OpenAI 发送任何数据。</aside>
+</main>
+<script>/* BUNDLE */</script>
+</body></html>

@@ -23,6 +23,18 @@ jobs:
         with:
           node-version: 24
       - run: node --test android/test/*.test.mjs tests/*.test.mjs
+      - name: Bundle local sender and QR module
+        run: |
+          npm ci --prefix android/web --ignore-scripts --no-audit --no-fund
+          node android/web/build.mjs android/build/web-assets
+      - name: Test Apple Health records and ZIP handling
+        run: |
+          mkdir -p android/build/tests
+          javac -encoding UTF-8 --release 8 -d android/build/tests \
+            android/app/src/main/java/com/health/personalintel/{AppleHealth,HealthArchive,TransferServer}.java \
+            android/test/{AppleHealthTest,HealthArchiveTest}.java
+          java -cp android/build/tests com.health.personalintel.AppleHealthTest
+          java -cp android/build/tests com.health.personalintel.HealthArchiveTest
 
   build-ipa:
     name: iOS core tests and unsigned Release build

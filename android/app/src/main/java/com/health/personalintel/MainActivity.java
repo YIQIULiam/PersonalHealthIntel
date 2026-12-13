@@ -14,20 +14,24 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 import org.json.*;
 
-/** Serve only the bundled origin. No external navigation or network permission. */
+/** The WebView stays offline. Explicit transfers and API calls run in native code. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
-    private static final int DOCUMENT = 1, TABLE = 2, TEMPLATE = 3;
+    private static final int DOCUMENT = 1, TABLE = 2, TEMPLATE = 3, APPLE = 4;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private FrameLayout frame;
     private WebView web;
     private Vault vault;
+    private AnalysisController analysis;
+    private ImportController imports;
     private String template;
 
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         vault = new Vault(this);
+        imports = new ImportController(this);
+        analysis = new AnalysisController(this,vault);
         frame = new FrameLayout(this);
         web = new WebView(this);
         frame.addView(web);
@@ -103,7 +107,14 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onStop() {
+        imports.background();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        imports.destroy();
+        analysis.destroy();
         io.shutdownNow();
         frame.removeView(web);
         web.destroy();
@@ -111,6 +122,26 @@ public final class MainActivity extends Activity {
     }
 
     final class Bridge {
+        @JavascriptInterface public void receiveApple() { runOnUiThread(()->imports.start(null)); }
+        @JavascriptInterface public void stopApple() { runOnUiThread(imports::stop); }
+        @JavascriptInterface public void chooseApple() {
+            runOnUiThread(()->launch(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),APPLE));
+        }
+        @JavascriptInterface public String keyStatus() { return analysis.status(); }
+        @JavascriptInterface public void setupKey() { runOnUiThread(analysis::setup); }
+        @JavascriptInterface public void analyze(String summary) { runOnUiThread(()->analysis.analyze(summary)); }
+        @JavascriptInterface public void cancelAnalysis() { runOnUiThread(analysis::cancel); }
+        @JavascriptInterface public void notices() {
+            io.execute(()->{
+                try(InputStream in=getAssets().open("notices.txt");
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[4096];
+                    for(int n;(n=in.read(buffer))!=-1;) bytes.write(buffer,0,n);
+                    deliver("notices",bytes.toString("UTF-8"));
+                } catch(IOException e) {feedback("无法读取许可信息");}
+            });
+        }
         @JavascriptInterface public String load() {
             try { return vault.load(); } catch (Exception e) { return null; }
         }
@@ -122,6 +153,7 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void discard(String id) { vault.discard(id); }
         @JavascriptInterface public void preview(String id, boolean pdf) {
+            if(id==null || !id.matches("[0-9a-f-]{36}")) return;
             io.execute(() -> {
                 try {
                     byte[] data = vault.read(id);
@@ -156,7 +188,7 @@ public final class MainActivity extends Activity {
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
     }
 
-    private void deliver(String kind, String value) {
+    void deliver(String kind, String value) {
         runOnUiThread(() -> {
             if (!isDestroyed()) web.evaluateJavascript("window.receiveFile(" + JSONObject.quote(kind)
                 + "," + JSONObject.quote(value) + ")", null);
@@ -168,6 +200,7 @@ public final class MainActivity extends Activity {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (!"content".equals(uri.getScheme())) return;
+        if (request==APPLE) { imports.start(uri); return; }
         io.execute(() -> {
             try {
                 if (request == TEMPLATE) {

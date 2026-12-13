@@ -1,6 +1,8 @@
 import { html, icon, action, choices, field, dayPicker, numberPicker, ribbon, section, segments } from './ui.mjs';
 import { kinds, flags, moods, metrics, typeLabels, pretty, byDate, bmi, display, labHistory } from './journal.mjs';
 import { symptomRow, medRow, recordRow, metricSummary, plot } from './views.mjs';
+import { analysisSheet } from './insights.mjs';
+import { applePanel, appleRange } from './apple.mjs';
 
 const group = (label,body) => html`<div class="group"><h3>${label}</h3>${body}</div>`;
 const note = text => html`<p class="hint">${text}</p>`;
@@ -94,7 +96,8 @@ function profile(d,j,s) {
     ${pick(d,'exercise','每周运动',['很少','1–2 次','3–4 次','5 次以上'])}
     ${pick(d,'diet','饮食偏好',['均衡','素食','清淡','偏甜','偏咸','常点外卖'],true)}`;
 }
-const titles = {labs:'检验趋势',privacy:'隐私与存储',history:'全部记录',import:'导入穿戴数据',meds:'用药与补剂',reports:'就诊摘要'};
+const titles = {labs:'检验趋势',privacy:'隐私与存储',history:'全部记录',import:'导入健康数据',meds:'用药与补剂',
+  reports:'摘要与分析',ai:'AI 健康分析',notices:'许可与致谢'};
 const editors = {check,symptom,med:medicine,record,metric,profile};
 function history(j,m) {
   const entries = [
@@ -108,13 +111,15 @@ function history(j,m) {
 }
 function info(j,s,m) {
   switch (m.kind) {
+    case 'ai': return analysisSheet(j,s,m);
+    case 'notices': return html`<p class="plain">${m.notices || '正在读取…'}</p>`;
     case 'history': return history(j,m);
     case 'meds': return html`${action('med','添加用药或补剂','soft wide')}${j.meds.map(medRow)}`;
     case 'reports': return html`${action('report','生成近期就诊摘要','soft wide')}
-      ${j.reports.map(r=>ribbon('近 '+r.count+' 天','paper',r.start+' 至 '+r.date,'report',r.id))}`;
+      ${j.reports.map(r=>ribbon((r.analysis?'AI 分析 · ':'就诊摘要 · ')+'近 '+r.count+' 天',r.analysis?'spark':'paper',r.start+' 至 '+r.date,'report',r.id))}`;
     case 'report': return html`<b>${m.item.start} 至 ${m.item.date}</b>
-      ${note('根据本机已保存的记录整理，空白项表示没有对应记录。仅供就诊沟通，不能替代诊断。')}
-      ${m.item.sections.map(([title,lines])=>group(title,lines.length ? lines.map(text=>html`<p>${text}</p>`) : note('未记录')))}`;
+      ${note(m.item.analysis?'AI 可能出错，仅供了解趋势。请与专业医务人员核实，勿据此调整用药。':'根据本机已保存的记录整理，空白项表示没有对应记录。仅供就诊沟通，不能替代诊断。')}
+      ${m.item.sections.map(([title,lines])=>group(title,lines.length ? lines.map(text=>html`<p class="plain">${text}</p>`) : note('未记录')))}`;
     case 'labs': {
       const groups = labHistory(j.records);
       if (!groups.length) return note('需要至少两条同名同单位的数值记录。');
@@ -127,25 +132,30 @@ function info(j,s,m) {
           p.date+' · '+p.flag,'record',p.id))}`;
     }
     case 'privacy': return html`
-      ${group('数据保存在这台手机',html`<p>档案和病历原件在本机加密保存。应用没有联网权限，不会向云端发送记录。</p>
-        <p>卸载或清除应用数据会丢失所有记录，换机前请保留原始单据。已保存的就诊摘要是独立副本，需要单独删除。</p>`)}
+      ${group('本机加密保存',html`<p>档案和病历原件默认保存在这台手机，不自动同步。卸载或清除数据会丢失记录。已保存的摘要和分析是独立副本，需要单独删除。</p>`)}
+      ${group('联网由你决定',html`<p>开启接收后可通过可信 Wi-Fi 导入 Apple 健康 ZIP，关闭页面即停止接收。扫码页通过 HTTP 打开，存在被篡改的风险。</p>
+        <p>AI 分析仅在你确认后将预览摘要和分析指令交给 OpenAI。按 API 用量计费，服务方可能保留安全日志。密钥默认只在本次运行有效，可选加密记住。</p>`)}
       ${group('由你选择文件',html`<p>应用只读取你选中的文件。导出的 CSV 模板只有列名，不包含个人数据。</p>`)}
-      ${group('使用范围',html`<p>本应用仅整理记录，不能诊断疾病或指导用药。请按原单选择检验标记，有疑问请咨询专业医务人员。</p>`)}`;
+      ${group('使用范围',html`<p>本应用仅整理记录，不能诊断疾病或指导用药。请按原单选择检验标记，有疑问请咨询专业医务人员。</p>`)}
+      ${action('notices','许可与致谢','soft wide')}`;
     case 'import': return m.rows ? html`
+      ${m.appleRows && appleRange(m)}
       <h2>将导入 ${m.rows.length} 天数据</h2>
       <span>${m.rows[0].date} 至 ${m.rows[m.rows.length-1].date}</span>
-      ${note('已有 '+m.rows.filter(r=>j.days[r.date]).length+' 天记录。只更新表格中的有效字段，已有的其他数据会保留。')}
+      ${note('已有 '+m.rows.filter(r=>j.days[r.date]).length+' 天记录。同日同项将覆盖，其他项保留。'+(m.appleRows?'如有睡眠记录，总时长和分期将一起替换。':''))}
       ${m.rows.slice(-m.limit).reverse().map(r=>html`<div class="sample"><b>${r.date}</b><p>${metricSummary(r)}</p></div>`)}
       ${m.rows.length>m.limit && action('more','显示更多','soft wide')}` : html`
+      ${applePanel(m)}
+      ${!m.waiting && m.progress==null && !m.error && html`<h3>其他穿戴设备</h3>
       ${note('选择手环导出的 CSV 或 JSON，每行或每个对象对应一天。文件上限 4 MB，使用 UTF-8 编码。')}
-      ${action('choose',html`${icon('records')}选择本机文件`,'primary wide')}
+      ${action('choose',html`${icon('records')}选择本机文件`,'soft wide')}
       ${action('template','保存空白 CSV 模板','soft wide')}
-      ${group('导入规则',note('支持日期、步数、睡眠、心率、HRV、血氧等。无效项会跳过。文件内同日步数、运动时长和热量会相加，其他字段保留最后一次有效值。保存前请核对预览。'))}`;
+      ${group('导入规则',note('支持日期、步数、睡眠、心率、HRV、血氧等。无效项会跳过。文件内同日步数、运动时长和热量会相加，其他字段保留最后一次有效值。保存前请核对预览。'))}`}`;
   }
 }
 export function renderSheet(j,s,m) {
   const {kind,item,existing,confirm} = m;
-  const title = typeLabels[kind] || titles[kind];
+  const title = item?.analysis ? 'AI 健康分析' : typeLabels[kind] || titles[kind];
   const editor = editors[kind];
   const showDate = editor && kind!=='profile';
   const save = editor || (kind==='import' && m.rows) || (kind==='report' && !existing);
@@ -162,7 +172,7 @@ export function renderSheet(j,s,m) {
       ${confirm ? html`<footer>${action('resume','返回','soft') }${action('confirm',confirm==='delete'?'确认删除':'放弃修改','remove')}</footer>`
         : (existing || save) && html`<footer>
           ${existing && action('delete',html`${icon('trash',18)}删除`,'danger')}
-          ${save && action('save',kind==='import'?'确认导入':kind==='report'?'保存摘要':'保存','primary')}
+          ${save && action('save',kind==='import'?'确认导入':item?.analysis?'保存分析':kind==='report'?'保存摘要':'保存','primary')}
         </footer>`}
     </section>`;
 }

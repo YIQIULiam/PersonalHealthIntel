@@ -16,6 +16,7 @@ import org.json.*;
 final class Vault {
     private static final String ALIAS = "phi.v1";
     private static final String STATE = "journal";
+    private static final String SECRET = "openai-key";
     private final File directory;
     private final Set<String> pending = new HashSet<>();
     private SecretKey key;
@@ -45,7 +46,7 @@ final class Vault {
     }
 
     private AtomicFile file(String name) {
-        if (!STATE.equals(name) && !name.matches("[0-9a-f-]{36}")) throw new IllegalArgumentException();
+        if (!STATE.equals(name) && !SECRET.equals(name) && !name.matches("[0-9a-f-]{36}")) throw new IllegalArgumentException();
         return new AtomicFile(new File(directory, name));
     }
 
@@ -106,7 +107,11 @@ final class Vault {
         JSONArray items = state.getJSONArray("records");
         for (int i = 0; i < items.length(); i++) {
             JSONObject file = items.getJSONObject(i).optJSONObject("file");
-            if (file != null) live.add(file.getString("id"));
+            if (file != null) {
+                String id = file.getString("id");
+                if (!id.matches("[0-9a-f-]{36}")) throw new JSONException("invalid file ID");
+                live.add(id);
+            }
         }
         return live;
     }
@@ -129,5 +134,21 @@ final class Vault {
 
     synchronized void discard(String id) {
         if (pending.remove(id)) file(id).delete();
+    }
+
+    synchronized boolean hasApiKeyFile() {
+        return file(SECRET).getBaseFile().exists() || new File(directory, SECRET + ".bak").exists();
+    }
+
+    synchronized String loadApiKey() throws Exception {
+        if (!hasApiKeyFile()) return null;
+        return new String(read(SECRET), StandardCharsets.UTF_8);
+    }
+
+    synchronized void setApiKey(String value) throws Exception {
+        if (value == null) {
+            file(SECRET).delete();
+            if (hasApiKeyFile()) throw new IOException();
+        } else write(SECRET, value.getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -17,7 +17,7 @@ export function renderPage(j, s) {
         <h1>${heading}${s.tab==='today' && s.day === s.today && j.profile.name ? '，'+j.profile.name : ''}</h1>
       </div>
       ${s.tab === 'today' ? html`<div class="header-tools">
-        ${action('privacy', html`${icon('safe',16)}仅本机`, 'secure')}
+        ${action('privacy', html`${icon('safe',16)}隐私`, 'secure')}
         <label class="round">${icon('calendar',21)}<input aria-label="选择日期" type="date" data-input="viewDate" max="${s.today}" value="${s.day}" min="1900-01-01"></label>
       </div>` : s.tab==='trend' ? action('import',html`${icon('download',17)}导入数据`,'soft')
       : s.tab==='records' ? action('record',html`${icon('plus',17)}新病历`,'soft')
@@ -56,7 +56,8 @@ function home(j,s) {
     </button>
     <div class="actions">${tiles.map(([key,label])=>action(key=== 'watch'?'metric':key,
       html`<span class="tile ${key}">${icon(key,25)}</span>${label}`,'quick'))}</div>
-    ${section('身体数据',link('import','导入穿戴数据'))}
+    <div class="panel insights">${ribbon('AI 健康分析','spark','GPT-6.3 Astra · 先预览再发送','ai')}</div>
+    ${section('身体数据',link('import','从 iPhone 或手环导入'))}
     <div class="grid">${metricsShown.map(key=> {
       const [label,,pic] = metrics[key];
       const val = j.days[day]?.[key];
@@ -140,11 +141,12 @@ function trends(j,s) {
       ${avg!=null && html`<p class="selection">${s.selected ? pretty(s.selected)+' · '+display(s.key,j.days[s.selected]?.[s.key]) : '轻点图表查看单日数据'}</p>`}
       ${action('metric',html`${icon('plus',18)}添加${metrics[s.key][0]}`,'soft wide',s.key)}
     </div>
-    <div class="panel">${ribbon('生成就诊摘要','paper',`汇总近 ${s.count} 天的记录与标记`,'report')}</div>
+    <div class="panel">${ribbon('AI 健康分析','spark','选择指标 · 预览摘要','ai')}
+      ${ribbon('生成就诊摘要','paper',`汇总近 ${s.count} 天的记录与标记`,'report')}</div>
     ${section('按日查看',link('history','全部记录'))}
     <div class="panel">${rows.length ? rows.map(({date,value})=>ribbon(pretty(date),'watch',
       value == null ? '其他指标已记录' : metrics[s.key][0]+' '+display(s.key,value),'day',date)) :
-      ribbon('导入手环数据','download','支持 CSV 与 JSON 表格','import')}</div>`;
+      ribbon('导入健康数据','qr','Apple 健康 ZIP、CSV 与 JSON 表格','import')}</div>`;
 }
 
 function archive(j,s) {
@@ -178,12 +180,13 @@ function profile(j) {
     <div class="panel">
       ${ribbon('日常记录','smile',`${Object.keys(j.checkins).length} 次状态 · ${j.symptoms.length} 条症状`,'history')}
       ${ribbon('用药与补剂','med',`${j.meds.filter(m=>m.active).length} 项在用`,'meds')}
-      ${ribbon('就诊摘要','paper',`已保存 ${j.reports.length} 份`,'reports')}
-      ${ribbon('穿戴数据','watch',`${Object.keys(j.days).length} 天记录 · 导入与模板`,'import')}
+      ${ribbon('摘要与分析','paper',`已保存 ${j.reports.length} 份`,'reports')}
+      ${ribbon('导入健康数据','qr',`${Object.keys(j.days).length} 天记录 · iPhone 扫码与文件`,'import')}
+      ${ribbon('AI 健康分析','spark','OpenAI · 管理 API Key','ai')}
     </div>
     ${section('偏好设置')}
     <div class="panel padded"><b>外观</b>
       ${segments('theme',['跟随系统','浅色','深色'].map(n=>[n,n]),j.theme)}</div>
     <div class="panel">${ribbon('隐私与存储','safe','本机加密 · 无云端同步','privacy')}</div>
-    <p class="foot">智健档案 1.0.0<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
+    <p class="foot">智健档案 1.1.0<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
 }

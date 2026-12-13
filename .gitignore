@@ -49,6 +49,8 @@ PersonalHealthIntel-Usage*.csv
 export.xml
 export_cda.xml
 apple_health_export/
+导出.xml
+*.zip
 *.sqlite
 *.sqlite-*
 *.sqlite3

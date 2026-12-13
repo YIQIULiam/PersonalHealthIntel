@@ -148,6 +148,19 @@ body.editing { overflow:hidden }
 .sheet-body small { line-height:1.55 }
 .sheet-body p { line-height:1.68; font-size:.92rem }
 .sheet-body .hint { font-size:.84rem }
+.plain { white-space:pre-wrap; overflow-wrap:anywhere }
+.summary { border-radius:16px; background:var(--bg); padding:14px; color:var(--quiet) }
+.issue { color:var(--danger) }
+.apple-start,.ai-heading,.insights { background:linear-gradient(118deg,var(--tag),var(--card)); border:1px solid var(--line) }
+.apple-start,.ai-heading { display:flex; gap:12px; padding:16px; border-radius:18px }
+.apple-start { flex-direction:column; color:var(--quiet) }
+.apple-start strong,.apple-start>.between { font-size:1.08rem; color:var(--accent) }
+.ai-heading { align-items:center }
+.ai-heading small { display:block; margin-top:2px }
+.ai-glyph { display:grid; place-items:center; width:44px; height:44px; border-radius:15px; background:var(--on); color:var(--mint) }
+.ai-wait,.qr-area { display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:8px 0 }
+.ai-wait progress { accent-color:var(--accent); width:75% }
+#qr { width:min(100%,282px); height:auto; border-radius:14px; image-rendering:pixelated; box-shadow:0 4px 24px #18312518 }
 .group,.lab,.numbers { display:flex; flex-direction:column; gap:10px }
 .group h3 { margin:1px 0 }
 .lab,.sample { background:var(--bg); border-radius:18px; padding:12px }
