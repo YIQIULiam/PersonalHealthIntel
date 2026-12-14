@@ -49,6 +49,19 @@ public final class OpenAiAnalysisTest {
         if (!futureParsed.getString("date").isEmpty() || !futureParsed.getString("kind").isEmpty())
             throw new AssertionError("Future date or invalid kind must be rejected");
 
+        JSONObject batch2 = OpenAiAnalysis.parseOcrJson(
+            "{\"date\":\"\",\"kind\":\"检验单\",\"hospital\":\"\",\"department\":\"\",\"diagnosis\":\"血脂轻度偏高\",\"notes\":\"建议复查\","
+            + "\"labs\":[{\"name\":\"尿酸\",\"value\":\"490↑\",\"unit\":\"μmol/L\",\"ref\":\"208-428\",\"flag\":\"HIGH\"},"
+            + "{\"name\":\"低密度脂蛋白\",\"value\":\"3.65\",\"unit\":\"mmol/L\",\"ref\":\"<3.37\",\"flag\":\"偏高\"}],\"meds\":[]}",
+            "2026-12-14"
+        );
+        JSONObject merged = OpenAiAnalysis.mergeOcrResults(java.util.Arrays.asList(parsed, batch2));
+        if (!"2026-12-10".equals(merged.getString("date"))
+                || !"门诊病历".equals(merged.getString("kind"))
+                || merged.getJSONArray("labs").length() != 2
+                || !merged.getString("diagnosis").contains("血脂轻度偏高"))
+            throw new AssertionError("Batch OCR merge failed: " + merged);
+
         System.out.println("OpenAiAnalysisTest passed");
     }
 }

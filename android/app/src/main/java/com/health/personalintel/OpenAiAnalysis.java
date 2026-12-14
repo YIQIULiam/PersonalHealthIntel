@@ -76,12 +76,85 @@ final class OpenAiAnalysis {
         return postResponses(key, body(summary));
     }
 
-    String extractRecord(String key, List<String> base64Images, String today) throws Exception {
-        if (base64Images == null || base64Images.isEmpty() || base64Images.size() > 6) {
+    static final int OCR_BATCH_SIZE = 4;
+
+    String extractRecordBatch(String key, List<String> base64Images, String today) throws Exception {
+        if (base64Images == null || base64Images.isEmpty() || base64Images.size() > OCR_BATCH_SIZE) {
             throw new IllegalArgumentException();
         }
         String raw = postResponses(key, ocrBody(base64Images, today));
         return parseOcrJson(raw, today).toString();
+    }
+
+    /** Merge structured OCR outputs from multiple page batches into one unified visit record. */
+    static JSONObject mergeOcrResults(List<JSONObject> batches) throws Failure {
+        JSONObject merged = new JSONObject();
+        try {
+            String date = "", kind = "", hospital = "", department = "";
+            LinkedHashSet<String> diagnoses = new LinkedHashSet<>();
+            LinkedHashSet<String> notes = new LinkedHashSet<>();
+            LinkedHashSet<String> labKeys = new LinkedHashSet<>();
+            JSONArray labsOut = new JSONArray();
+            LinkedHashSet<String> medKeys = new LinkedHashSet<>();
+            JSONArray medsOut = new JSONArray();
+
+            for (JSONObject b : batches) {
+                if (b == null) continue;
+                String bDate = b.optString("date", "").trim();
+                if (date.isEmpty() && !bDate.isEmpty()) date = bDate;
+
+                String bKind = b.optString("kind", "").trim();
+                if (kind.isEmpty() && !bKind.isEmpty()) {
+                    kind = bKind;
+                } else if ("体检报告".equals(bKind) || ("门诊病历".equals(bKind) && !"体检报告".equals(kind))) {
+                    kind = bKind;
+                }
+
+                String bHosp = b.optString("hospital", "").trim();
+                if (hospital.isEmpty() && !bHosp.isEmpty()) hospital = bHosp;
+
+                String bDept = b.optString("department", "").trim();
+                if (department.isEmpty() && !bDept.isEmpty()) department = bDept;
+
+                String bDiag = b.optString("diagnosis", "").trim();
+                if (!bDiag.isEmpty()) diagnoses.add(bDiag);
+
+                String bNote = b.optString("notes", "").trim();
+                if (!bNote.isEmpty()) notes.add(bNote);
+
+                JSONArray bLabs = b.optJSONArray("labs");
+                if (bLabs != null) {
+                    for (int i = 0; i < bLabs.length() && labsOut.length() < 200; i++) {
+                        JSONObject item = bLabs.optJSONObject(i);
+                        if (item == null) continue;
+                        String k = item.optString("name", "") + "|" + item.optString("value", "");
+                        if (labKeys.add(k)) labsOut.put(item);
+                    }
+                }
+
+                JSONArray bMeds = b.optJSONArray("meds");
+                if (bMeds != null) {
+                    for (int i = 0; i < bMeds.length() && medsOut.length() < 40; i++) {
+                        JSONObject item = bMeds.optJSONObject(i);
+                        if (item == null) continue;
+                        String k = item.optString("name", "");
+                        if (!k.isEmpty() && medKeys.add(k)) medsOut.put(item);
+                    }
+                }
+            }
+
+            merged.put("date", date);
+            merged.put("kind", kind);
+            merged.put("hospital", hospital);
+            merged.put("department", department);
+            merged.put("diagnosis", clip(String.join("；", diagnoses), 200));
+            merged.put("notes", clip(String.join(" ", notes), 420));
+            merged.put("labs", labsOut);
+            merged.put("meds", medsOut);
+            return merged;
+        } catch (JSONException e) {
+            throw new Failure("合并多页识别结果失败");
+        }
     }
 
     private String postResponses(String key, JSONObject payload) throws Exception {

@@ -29,11 +29,29 @@ final class Preview {
         return options.outWidth > 0 && options.outHeight > 0;
     }
 
-    /** Rasterize an image or up to maxPages PDF pages into bounded JPEG base64 strings for Vision OCR. */
-    static java.util.List<String> rasterizeForOcr(android.content.Context ctx, byte[] bytes, boolean isPdf, int maxPages) throws IOException {
+    /** Count total pages (1 for image, pageCount for PDF) without holding bitmaps in memory. */
+    static int countPages(android.content.Context ctx, byte[] bytes, boolean isPdf) throws IOException {
+        if (!isPdf) return isImage(bytes) ? 1 : 0;
+        File temp = File.createTempFile("cnt", ".tmp", ctx.getCacheDir());
+        ParcelFileDescriptor fd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_WRITE);
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            if (!temp.delete()) throw new IOException();
+            out.write(bytes);
+            out.flush();
+            try (PdfRenderer renderer = new PdfRenderer(fd)) {
+                return renderer.getPageCount();
+            }
+        } finally {
+            fd.close();
+        }
+    }
+
+    /** Rasterize a specific [startPage, startPage + count) range into bounded JPEG base64 strings for Vision OCR. */
+    static java.util.List<String> rasterizePageRange(android.content.Context ctx, byte[] bytes, boolean isPdf, int startPage, int count) throws IOException {
         java.util.List<String> outList = new java.util.ArrayList<>();
-        if (maxPages <= 0) return outList;
+        if (count <= 0 || startPage < 0) return outList;
         if (!isPdf) {
+            if (startPage > 0) return outList;
             BitmapFactory.Options opts = bounds(bytes);
             if (opts.outWidth <= 0 || opts.outHeight <= 0) throw new IOException("invalid image");
             opts.inJustDecodeBounds = false;
@@ -57,8 +75,9 @@ final class Preview {
             out.write(bytes);
             out.flush();
             try (PdfRenderer renderer = new PdfRenderer(fd)) {
-                int pages = Math.min(renderer.getPageCount(), maxPages);
-                for (int i = 0; i < pages; i++) {
+                int total = renderer.getPageCount();
+                int end = Math.min(total, startPage + count);
+                for (int i = startPage; i < end; i++) {
                     try (PdfRenderer.Page page = renderer.openPage(i)) {
                         float factor = 1600f / Math.max(1, Math.max(page.getWidth(), page.getHeight()));
                         int w = Math.max(1, Math.round(factor * page.getWidth()));

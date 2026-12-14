@@ -346,11 +346,13 @@ window.receiveFile = (kind,value) => {
     } catch (e) { return notice(e.message); }
   } else if (kind.startsWith('ocr')) {
     if (modal?.kind!=='record') return;
-    if (kind==='ocrStart') { modal.ocrRunning = true; modal.ocrError = null; modal.ocrNotice = null; }
-    else if (kind==='ocrCancel') { modal.ocrRunning = false; }
-    else if (kind==='ocrError') { modal.ocrRunning = false; modal.ocrError = value; }
+    if (kind==='ocrStart') { modal.ocrRunning = true; modal.ocrProgress = value || '正在识别单据…'; modal.ocrError = null; modal.ocrNotice = null; }
+    else if (kind==='ocrProgress') { modal.ocrRunning = true; modal.ocrProgress = value; }
+    else if (kind==='ocrCancel') { modal.ocrRunning = false; modal.ocrProgress = null; }
+    else if (kind==='ocrError') { modal.ocrRunning = false; modal.ocrProgress = null; modal.ocrError = value; }
     else if (kind==='ocrResult') {
       modal.ocrRunning = false;
+      modal.ocrProgress = null;
       try {
         const res = JSON.parse(value);
         const d = modal.item;

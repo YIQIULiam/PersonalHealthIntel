@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
-$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release\PersonalHealthIntel-Android-1.1.0.apk'
+$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release\PersonalHealthIntel-Android-1.2.0.apk'
 $hash = ((Get-Content -Raw -LiteralPath "$apk.sha256").Trim() -split '\s+')[0]
 if ($hash -ne (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash) { throw 'APK checksum mismatch.' }
 $adb = "$env:LOCALAPPDATA\PersonalHealthIntel\tools\adb\platform-tools\adb.exe"

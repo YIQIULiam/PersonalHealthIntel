@@ -75,16 +75,16 @@ function record(d,j,s,m) {
       ${note('一次就诊的门诊病历、检验单、影像报告与处方均可归入同一档案；单份上限 16 MB，本机加密保存。')}
     </div>
     ${files.length > 0 && html`<div class="group">
-      ${m?.ocrRunning ? html`<div class="between"><b>正在通过多模态 API 识别单据…</b>
+      ${m?.ocrRunning ? html`<div class="between"><b>${m.ocrProgress || '正在通过多模态 API 识别单据…'}</b>
           ${action('cancelOcr','取消','danger')}</div>
-          ${note('正在解析图片/PDF 并自动提取日期、诊断、处方与检验指标，请保持页面打开。')}` :
+          ${note('长文档与多份单据将自动分批发送并合并提取结果，请保持页面打开。')}` :
         html`<div class="pair">
           ${action('ocrRecord', html`${icon('spark',18)}AI 自动识别并填充`, 'primary')}
           ${action('setupKey', '设置密钥', 'soft')}
         </div>
         ${m?.ocrNotice && note(m.ocrNotice)}
         ${m?.ocrError && html`<p role="alert" class="issue">${m.ocrError}</p>`}
-        ${!m?.ocrNotice && !m?.ocrError && note('自动识别本次就诊的全部原件（最多 6 页），回填日期、医院、诊断、处方与检验指标，回填后请人工核对。')}`}
+        ${!m?.ocrNotice && !m?.ocrError && note('自动识别本次就诊的全部原件页面（多页自动分批合并），回填日期、医院、诊断、处方与检验指标，回填后请人工核对。')}`}
     </div>`}
     ${pick(d,'department','科室（选填）',['体检中心','内科','外科','全科','口腔科','眼科','皮肤科','妇科','儿科'])}
     ${choices('hospital',unique(j.records.map(r=>r.hospital)).slice(0,5),d.hospital)}

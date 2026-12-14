@@ -38,7 +38,7 @@ Apple 的指南说明导出内容为 XML。解析器根据 ZIP 内 XML 的 `Heal
 
 ### AI 健康分析
 
-「今天 → AI 健康分析 → 设置密钥」使用个人 OpenAI API Key。选择时间和内容，核对预览，再确认发送。支持勾选身体指标、感受分布、症状、病历与处方、检验值、用药与基础体征。综合分析只发送预览文字和分析指令，不发送原始压缩包或原件；单据 OCR 识别仅在你于病历页显式确认后将所选原件渲染为压缩图（最多 6 页）发送提取。自填项目仍可能含有身份信息，请先检查。分析结果可自行选择保存。
+「今天 → AI 健康分析 → 设置密钥」使用个人 OpenAI API Key。选择时间和内容，核对预览，再确认发送。支持勾选身体指标、感受分布、症状、病历与处方、检验值、用药与基础体征。综合分析只发送预览文字和分析指令，不发送原始压缩包或原件；单据 OCR 识别仅在你于病历页显式确认后将所选原件按每批 4 页自动分批渲染发送并合并提取结果。自填项目仍可能含有身份信息，请先检查。分析结果可自行选择保存。
 
 安卓使用 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 和 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)，模型为 `gpt-6.3-astra`，推理强度为 `medium`。向 OpenAI 发送预览文字和固定分析指令，设定 `store: false`。API 单独计费，项目需拥有模型访问权限。服务商仍可能保留安全日志，详见 [OpenAI 数据政策](https://developers.openai.com/api/docs/guides/your-data)。
 
