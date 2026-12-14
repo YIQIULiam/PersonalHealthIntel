@@ -1,9 +1,11 @@
-import { metrics, range, average, display, moods, shift } from './journal.mjs';
+import { metrics, range, average, display, moods, shift, recordFiles } from './journal.mjs';
 import { html, action, segments, icon } from './ui.mjs';
 
-const options = {body:'身体指标',mood:'感受分布',symptoms:'症状',labs:'检验值',meds:'用药',profile:'基础体征'};
-const safe=value=>String(value ?? '').replace(/[\r\n]+/g,' ')
-  .replace(/sk-[A-Za-z0-9_.-]{10,}|[^\s@]+@[^\s@]+|\d{7,}[\dXx]*/g,'[已隐藏]').slice(0,72);
+const options = {body:'身体指标',mood:'感受分布',symptoms:'症状',records:'病历与处方',labs:'检验值',meds:'用药',profile:'基础体征'};
+const maskPii=value=>String(value ?? '').replace(/[\r\n]+/g,' ')
+  .replace(/sk-[A-Za-z0-9_.-]{10,}|[^\s@]+@[^\s@]+|\d{7,}[\dXx]*/g,'[已隐藏]');
+const safe=value=>maskPii(value).slice(0,72);
+const safeLong=value=>maskPii(value).slice(0,180);
 const seriesMean=(points,key)=>{
   const valid=points.filter(p=>Number.isFinite(p.value));
   return valid.length ? display(key,average(valid))+'（'+valid.length+' 天）':'缺测';
@@ -35,11 +37,24 @@ export function analysisInput(j,end,count,selected) {
     for(const row of symptoms.slice(0,15))
       lines.push('症状　'+[ago(row),safe(row.name),safe(row.part),safe(row.duration),row.severity+'/10'].filter(Boolean).join(' · '));
   }
+  if(selected.includes('records')) {
+    const visits=j.records.filter(within);
+    if(visits.length>12) lines.push('就诊病历仅列最近 12 次，共 '+visits.length+' 次。');
+    for(const r of visits.slice(0,12)) {
+      const files=recordFiles(r);
+      const fileLabels=[...new Set(files.map(f=>f.label||f.type).filter(Boolean))];
+      const fileSummary=files.length ? '含 '+files.length+' 份单据'+(fileLabels.length?'('+fileLabels.join('/')+')':'') : '';
+      const parts=[ago(r),safe(r.kind),safe(r.department),fileSummary,
+        r.diagnosis ? '诊断：'+safeLong(r.diagnosis) : '',
+        r.notes ? '摘要/处方：'+safeLong(r.notes) : ''].filter(Boolean);
+      if(parts.length) lines.push('病历　'+parts.join(' · '));
+    }
+  }
   if(selected.includes('labs')) {
-    const labs=j.records.filter(within).flatMap(r=>r.labs.map(l=>[ago(r),l]));
-    if(labs.length>24) lines.push('检验值仅列最近 24 项，共 '+labs.length+' 项。');
-    for(const [when,l] of labs.slice(0,24))
-      lines.push('检验　'+[when,l.name,l.value,l.unit,l.flag].map(safe).filter(Boolean).join(' · '));
+    const labs=j.records.filter(within).flatMap(r=>(r.labs||[]).map(l=>[ago(r),l]));
+    if(labs.length>40) lines.push('检验值仅列最近 40 项，共 '+labs.length+' 项。');
+    for(const [when,l] of labs.slice(0,40))
+      lines.push('检验　'+[when,l.name,l.value,l.unit,l.ref?'参考 '+l.ref:'',l.flag].map(safe).filter(Boolean).join(' · '));
   }
   if(selected.includes('meds')) {
     const meds=j.meds.filter(r=>r.active && r.date<=end);

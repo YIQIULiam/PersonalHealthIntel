@@ -1,4 +1,4 @@
-import { dayKey, collections, metrics, shift, loadJournal, update, mergeDays, summarize, bmi } from './journal.mjs';
+import { dayKey, collections, metrics, shift, loadJournal, update, mergeDays, summarize, bmi, recordFiles } from './journal.mjs';
 import { renderPage, archiveRows } from './views.mjs';
 import { renderSheet } from './sheets.mjs';
 import { paintOrbit } from './orbit.mjs';
@@ -57,8 +57,8 @@ function sheet(position) {
 }
 function close() {
   if (modal?.kind==='import') bridge.stopApple?.();
-  if (modal?.kind==='ai' && modal.sending) bridge.cancelAnalysis();
-  if (modal?.staged) bridge.discard(modal.staged);
+  if ((modal?.kind==='ai' && modal.sending) || (modal?.kind==='record' && modal.ocrRunning)) bridge.cancelAnalysis();
+  for (const id of (modal?.stagedIds || [])) bridge.discard(id);
   const parent = modal?.parent;
   modal = parent;
   sheet(parent?.scroll || 0);
@@ -88,13 +88,18 @@ function open(kind,arg='',date=s.tab==='today'?s.day:s.today) {
     original = list.find(i=>i.id===arg);
     item = original ? copy(original) : {date};
     if (!original && kind==='med') item.active = true;
-    if (!original && kind==='record') item.labs = [];
+    if (!original && kind==='record') { item.labs = []; item.files = []; }
+    if (original && kind==='record') {
+      item.labs = item.labs || [];
+      item.files = recordFiles(item);
+      delete item.file;
+    }
   }
   if (item && !item.id && Array.isArray(list))
     item.id = newId();
   if (modal) modal.scroll = el('.sheet-body').scrollTop;
-  modal = {kind,item,key,existing:Boolean(original),limit:30,parent:modal};
-  if(kind==='ai') Object.assign(modal,{selected:['body','mood'],count:s.count,keyStatus:bridge.keyStatus()});
+  modal = {kind,item,key,existing:Boolean(original),limit:30,parent:modal,stagedIds:[]};
+  if(kind==='ai') Object.assign(modal,{selected:['body','mood','records','labs'],count:s.count,keyStatus:bridge.keyStatus()});
   if(kind==='notices') bridge.notices();
   sheet(0);
   el('.sheet').classList.add('enter');
@@ -114,6 +119,7 @@ function save(remove=false) {
   }
   const next = kind==='import' ? mergeDays(j,rows,Boolean(modal.appleRows)) : update(j,kind,item,remove);
   commit(next);
+  modal.stagedIds = [];
   if (!remove && s.tab==='today' && item?.date) s.day = item.date;
   if (!remove && kind==='record') { s.query=''; s.filter='全部'; }
   if (kind==='import') {
@@ -248,10 +254,52 @@ function handleCommand(node) {
     case 'removeLab': d.labs.splice(+arg,1); modal.changed=true; break;
     case 'choose': return bridge.choose(modal.kind==='import');
     case 'template': return bridge.exportTemplate(csvTemplate);
-    case 'preview': return bridge.preview(d.file.id,d.file.type==='PDF');
-    case 'removeFile':
-      if (modal.staged) bridge.discard(modal.staged);
-      modal.staged=null; binding('file').set(null); break;
+    case 'preview': {
+      const files = recordFiles(d);
+      const target = files[Number(arg) || 0];
+      if (target) return bridge.preview(target.id, target.type==='PDF');
+      return;
+    }
+    case 'fileLabel': {
+      const idx = Number(arg.split(':')[0]);
+      const label = arg.slice(arg.indexOf(':') + 1);
+      const files = recordFiles(d);
+      if (files[idx]) {
+        files[idx].label = files[idx].label === label ? '' : label;
+        d.files = files;
+        delete d.file;
+        modal.changed = true;
+      }
+      break;
+    }
+    case 'removeFile': {
+      const idx = Number(arg) || 0;
+      const files = recordFiles(d);
+      const removed = files.splice(idx, 1)[0];
+      if (removed && modal.stagedIds?.includes(removed.id)) {
+        bridge.discard(removed.id);
+        modal.stagedIds = modal.stagedIds.filter(id => id !== removed.id);
+      }
+      d.files = files;
+      delete d.file;
+      modal.changed = true;
+      break;
+    }
+    case 'ocrRecord': {
+      if (modal.kind!=='record' || modal.ocrRunning) return;
+      const files = recordFiles(d);
+      if (!files.length) return notice('请先添加图片或 PDF 原件');
+      modal.ocrError = null;
+      modal.ocrNotice = null;
+      return bridge.extractRecord(JSON.stringify(files), s.today);
+    }
+    case 'cancelOcr': {
+      if (modal.kind==='record' && modal.ocrRunning) {
+        bridge.cancelAnalysis();
+        modal.ocrRunning = false;
+      }
+      break;
+    }
     default: return open(cmd,arg);
   }
   sheet();
@@ -261,10 +309,12 @@ window.receiveFile = (kind,value) => {
   if(kind==='notices') {
     if(modal?.kind!=='notices') return;
     modal.notices=value;
-  } else if(kind==='keyState' || kind.startsWith('ai')) {
+  } else if(kind==='keyState') {
+    if(modal?.kind==='ai') { modal.keyStatus=value; modal.error=null; }
+    else if(modal?.kind==='record') { modal.ocrError=null; notice('API Key 已更新：'+value); }
+  } else if(kind.startsWith('ai')) {
     if(modal?.kind!=='ai') return;
-    if(kind==='keyState') { modal.keyStatus=value;modal.error=null; }
-    else if(!modal.sending) return;
+    if(!modal.sending) return;
     else {
       modal.sending=false;
       if(kind==='aiError') modal.error=value;
@@ -294,10 +344,74 @@ window.receiveFile = (kind,value) => {
       mergeDays(j,rows);
       modal.rows = rows;
     } catch (e) { return notice(e.message); }
+  } else if (kind.startsWith('ocr')) {
+    if (modal?.kind!=='record') return;
+    if (kind==='ocrStart') { modal.ocrRunning = true; modal.ocrError = null; modal.ocrNotice = null; }
+    else if (kind==='ocrCancel') { modal.ocrRunning = false; }
+    else if (kind==='ocrError') { modal.ocrRunning = false; modal.ocrError = value; }
+    else if (kind==='ocrResult') {
+      modal.ocrRunning = false;
+      try {
+        const res = JSON.parse(value);
+        const d = modal.item;
+        let filled = [];
+        if (res.date && res.date <= s.today) { d.date = res.date; filled.push('日期'); }
+        if (res.kind && !d.kind) { d.kind = res.kind; }
+        else if (res.kind) { d.kind = res.kind; }
+        if (res.hospital) { d.hospital = res.hospital; filled.push('医院'); }
+        if (res.department) { d.department = res.department; }
+        if (res.diagnosis) { d.diagnosis = res.diagnosis; filled.push('诊断'); }
+        const medLine = Array.isArray(res.meds) && res.meds.length
+          ? '处方用药：' + res.meds.map(m => [m.name, m.dose, m.frequency].filter(Boolean).join(' ')).join('；')
+          : '';
+        const mergedNotes = [res.notes, medLine].filter(Boolean).join(' ');
+        if (mergedNotes) { d.notes = mergedNotes.slice(0, 320); filled.push('摘要'); }
+        if (Array.isArray(res.labs) && res.labs.length) {
+          const existingKeys = new Set((d.labs || []).map(l => `${l.name}|${l.value}`));
+          let added = 0;
+          for (const l of res.labs) {
+            const k = `${l.name}|${l.value}`;
+            if (!existingKeys.has(k)) {
+              d.labs.push(l);
+              existingKeys.add(k);
+              added++;
+            }
+          }
+          if (added) filled.push(`${added} 项指标`);
+        }
+        modal.changed = true;
+        modal.ocrNotice = filled.length
+          ? `已自动填充：${filled.join('、')}。请核对原件后点击底部“保存”。`
+          : '识别完成但未检测到可填充字段，请手动补充。';
+      } catch {
+        modal.ocrError = 'OCR 结果解析失败，请重试';
+      }
+    }
+  } else if (kind==='files') {
+    let added = [];
+    try { added = JSON.parse(value); } catch { return; }
+    if (modal?.kind!=='record') {
+      for (const f of added) if (f?.id) bridge.discard(f.id);
+      return;
+    }
+    const existing = recordFiles(modal.item);
+    for (const f of added) {
+      if (!f?.id) continue;
+      if (existing.length >= 8) { bridge.discard(f.id); continue; }
+      existing.push({id:f.id, type:f.type || '图片', name:f.name || '', label:modal.item.kind || ''});
+      modal.stagedIds.push(f.id);
+    }
+    modal.item.files = existing;
+    delete modal.item.file;
+    modal.changed = true;
   } else {
     if (modal?.kind!=='record') return bridge.discard(value);
-    modal.staged=value;
-    binding('file').set({type:kind,id:value});
+    const existing = recordFiles(modal.item);
+    existing.push({id:value, type:kind, label:modal.item.kind || ''});
+    modal.item.files = existing;
+    delete modal.item.file;
+    modal.stagedIds.push(value);
+    modal.changed = true;
   }
   sheet(0);
 };

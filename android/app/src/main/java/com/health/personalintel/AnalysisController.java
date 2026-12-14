@@ -78,7 +78,7 @@ final class AnalysisController {
         if(job!=null || dialog!=null || app.isDestroyed()) return;
         String secret=key();
         if(secret==null){ app.deliver("aiError","请先设置 API Key");return; }
-        if(summary.trim().isEmpty() || summary.length()>12000) {
+        if(summary.trim().isEmpty() || summary.length()>18000) {
             app.deliver("aiError","请缩短时间范围后再试");return;
         }
         // A native confirmation also guards the bridge against unintended requests.
@@ -89,6 +89,71 @@ final class AnalysisController {
             .setNegativeButton("取消",null).create();
         dialog.setOnDismissListener(d->{dialog=null;if(job==null) app.deliver("aiCancel","");});
         dialog.show();
+    }
+
+    void extractRecord(String filesJson, String today) {
+        if(job!=null || dialog!=null || app.isDestroyed()) return;
+        String secret=key();
+        if(secret==null){
+            app.deliver("ocrError","请先设置 OpenAI API Key 后再使用 OCR 自动提取");
+            setup();
+            return;
+        }
+        final org.json.JSONArray list;
+        try {
+            list = new org.json.JSONArray(filesJson);
+        } catch(Exception e) {
+            app.deliver("ocrError","附件列表无效");
+            return;
+        }
+        if(list.length()==0) {
+            app.deliver("ocrError","请先添加至少一张图片或 PDF 检查单");
+            return;
+        }
+        int count = Math.min(list.length(), 8);
+        dialog=new AlertDialog.Builder(app)
+            .setTitle("使用 OpenAI 识别单据内容？")
+            .setMessage("将把本次就诊的 " + count + " 份原件转为压缩图片（总计最多 6 页）发送给 OpenAI，用于自动提取日期、医院、诊断、处方与检验指标。图像会离开手机，费用由你的 API 项目承担。")
+            .setPositiveButton("开始识别",(d,i)->requestOcr(secret, list, today))
+            .setNegativeButton("取消",null).create();
+        dialog.setOnDismissListener(d->{dialog=null;if(job==null) app.deliver("ocrCancel","");});
+        dialog.show();
+    }
+
+    private void requestOcr(String secret, org.json.JSONArray files, String today) {
+        OpenAiAnalysis task=new OpenAiAnalysis();
+        job=task;
+        app.deliver("ocrStart","");
+        network.execute(()->{
+            String result;
+            boolean ok=false;
+            try {
+                java.util.List<String> images = new java.util.ArrayList<>();
+                int maxTotalPages = 6;
+                for (int i = 0; i < files.length() && images.size() < maxTotalPages; i++) {
+                    org.json.JSONObject f = files.optJSONObject(i);
+                    if (f == null) continue;
+                    String id = f.optString("id", "");
+                    if (!id.matches("[0-9a-f-]{36}")) continue;
+                    boolean isPdf = "PDF".equals(f.optString("type"));
+                    byte[] raw = vault.read(id);
+                    int remain = maxTotalPages - images.size();
+                    images.addAll(Preview.rasterizeForOcr(app, raw, isPdf, Math.min(remain, isPdf ? 3 : 1)));
+                }
+                if (images.isEmpty()) throw new OpenAiAnalysis.Failure("未能从附件中渲染出可识别页面");
+                result = task.extractRecord(secret, images, today);
+                ok = true;
+            }
+            catch(OpenAiAnalysis.Failure e) { result=e.getMessage(); }
+            catch(Exception e) { result="单据识别连接失败或超时，请检查网络与 API 权限。"; }
+            String value=result;
+            String type=ok?"ocrResult":"ocrError";
+            app.runOnUiThread(()->{
+                if(job!=task) return;
+                job=null;
+                app.deliver(type,value);
+            });
+        });
     }
 
     private void request(String secret,String summary) {

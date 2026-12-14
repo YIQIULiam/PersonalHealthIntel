@@ -27,6 +27,28 @@ public final class OpenAiAnalysisTest {
         reject("{\"status\":\"completed\",\"output\":[]}");
         if(!OpenAiAnalysis.error(401).contains("密钥") || !OpenAiAnalysis.error(429).contains("额度"))
             throw new AssertionError("Missing error guidance");
+
+        // Multimodal OCR contract & JSON normalization tests
+        JSONObject ocrReq = OpenAiAnalysis.ocrBody(java.util.Arrays.asList("QUJD", "REVG"), "2026-12-14");
+        if (!"gpt-6.3-astra".equals(ocrReq.getString("model")) || ocrReq.getBoolean("store"))
+            throw new AssertionError("Invalid OCR request meta");
+        org.json.JSONArray content = ocrReq.getJSONArray("input").getJSONObject(0).getJSONArray("content");
+        if (content.length() != 3 || !"input_image".equals(content.getJSONObject(1).getString("type")))
+            throw new AssertionError("Missing multimodal input_image parts");
+
+        String rawOcr = "```json\n{\"date\":\"2026/12/10\",\"kind\":\"门诊病历\",\"hospital\":\"测试医院\",\"department\":\"内科\","
+            + "\"diagnosis\":\"高尿酸血症\",\"notes\":\"多饮水\",\"labs\":[{\"name\":\"尿酸\",\"value\":\"490↑\",\"unit\":\"μmol/L\",\"ref\":\"208-428\",\"flag\":\"HIGH\"}],"
+            + "\"meds\":[{\"name\":\"碳酸氢钠片\",\"dose\":\"0.5g\",\"frequency\":\"每日三次\"}]}\n```";
+        JSONObject parsed = OpenAiAnalysis.parseOcrJson(rawOcr, "2026-12-14");
+        if (!"2026-12-10".equals(parsed.getString("date"))
+                || !"偏高".equals(parsed.getJSONArray("labs").getJSONObject(0).getString("flag"))
+                || !"碳酸氢钠片".equals(parsed.getJSONArray("meds").getJSONObject(0).getString("name")))
+            throw new AssertionError("OCR JSON normalization failed: " + parsed);
+
+        JSONObject futureParsed = OpenAiAnalysis.parseOcrJson("{\"date\":\"2099-01-01\",\"kind\":\"未知\",\"labs\":[],\"meds\":[]}", "2026-12-14");
+        if (!futureParsed.getString("date").isEmpty() || !futureParsed.getString("kind").isEmpty())
+            throw new AssertionError("Future date or invalid kind must be rejected");
+
         System.out.println("OpenAiAnalysisTest passed");
     }
 }

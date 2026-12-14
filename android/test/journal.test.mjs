@@ -39,6 +39,8 @@ test('未做选择和无效的日期不能入库',()=>{
   assert.throws(()=>validate({date,kind:'检验单',labs:[{name:'尿酸'}]},'record'));
   assert.throws(()=>validate({date,kind:'检验单',labs:[]},'record'));
   validate({date,kind:'检验单',labs:[],file:{id:'1'}},'record');
+  validate({date,kind:'门诊病历',labs:[],files:[{id:'1',type:'图片',label:'门诊病历'},{id:'2',type:'PDF',label:'检验单'}]},'record');
+  validate({date,kind:'门诊病历',diagnosis:'急性上呼吸道感染',labs:[],files:[]},'record');
 });
 test('零步计入均值，缺测和窗口外数据不参与',()=>{
   const j = mergeDays(initial,[{date,steps:0},{date:'2024-02-25',steps:400},{date:'2023-01-01',steps:9000}]);

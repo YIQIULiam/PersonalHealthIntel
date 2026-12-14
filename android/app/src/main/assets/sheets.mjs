@@ -1,5 +1,5 @@
 import { html, icon, action, choices, field, dayPicker, numberPicker, ribbon, section, segments } from './ui.mjs';
-import { kinds, flags, moods, metrics, typeLabels, pretty, byDate, bmi, display, labHistory } from './journal.mjs';
+import { kinds, flags, moods, metrics, typeLabels, pretty, byDate, bmi, display, labHistory, recordFiles } from './journal.mjs';
 import { symptomRow, medRow, recordRow, metricSummary, plot } from './views.mjs';
 import { analysisSheet } from './insights.mjs';
 import { applePanel, appleRange } from './apple.mjs';
@@ -52,16 +52,45 @@ function lab(l,i) {
     <h3>原单标记</h3>${choices(key+'flag',flags,l.flag)}
   </div>`;
 }
-function record(d,j) {
-  return html`${pick(d,'kind','单据类型',kinds)}
-    ${d.file ? html`<div class="pair">${action('preview',html`${icon('photo',19)}查看${d.file.type}`,'soft')}
-        ${action('removeFile','移除附件','danger')} </div>` :
-      action('choose',html`${icon('plus',20)}添加图片或 PDF`,'file wide')}
-    ${note('单份原件上限 16 MB，仅在本机保存。可直接归档，指标和摘要稍后再补。')}
+function attachmentCard(file, i) {
+  const title = file.name ? `${file.type} · ${file.name}` : `原件 ${i + 1}（${file.type}）`;
+  return html`<div class="lab">
+    <div class="between"><b>${title}</b>
+      <div class="pair">
+        ${action('preview', html`${icon('photo', 16)}查看`, 'soft', i)}
+        ${action('removeFile', '移除', 'danger', i)}
+      </div>
+    </div>
+    <div class="chips">${kinds.map(k => html`<button class="chip" data-cmd="fileLabel" data-arg="${i}:${k}"
+      aria-pressed="${String((file.label || '') === k)}">${k}</button>`)}</div>
+  </div>`;
+}
+function record(d,j,s,m) {
+  const files = recordFiles(d);
+  return html`${pick(d,'kind','就诊/主单据类型',kinds)}
+    <div class="group">
+      ${section('就诊原件（支持多文件归入同一档案）', html`<small>${files.length} / 8 份</small>`)}
+      ${files.map(attachmentCard)}
+      ${files.length < 8 && action('choose', html`${icon('plus',20)}${files.length ? '继续添加病历 / 检查单 / 处方' : '添加图片或 PDF（可多选）'}`, 'file wide')}
+      ${note('一次就诊的门诊病历、检验单、影像报告与处方均可归入同一档案；单份上限 16 MB，本机加密保存。')}
+    </div>
+    ${files.length > 0 && html`<div class="group">
+      ${m?.ocrRunning ? html`<div class="between"><b>正在通过多模态 API 识别单据…</b>
+          ${action('cancelOcr','取消','danger')}</div>
+          ${note('正在解析图片/PDF 并自动提取日期、诊断、处方与检验指标，请保持页面打开。')}` :
+        html`<div class="pair">
+          ${action('ocrRecord', html`${icon('spark',18)}AI 自动识别并填充`, 'primary')}
+          ${action('setupKey', '设置密钥', 'soft')}
+        </div>
+        ${m?.ocrNotice && note(m.ocrNotice)}
+        ${m?.ocrError && html`<p role="alert" class="issue">${m.ocrError}</p>`}
+        ${!m?.ocrNotice && !m?.ocrError && note('自动识别本次就诊的全部原件（最多 6 页），回填日期、医院、诊断、处方与检验指标，回填后请人工核对。')}`}
+    </div>`}
     ${pick(d,'department','科室（选填）',['体检中心','内科','外科','全科','口腔科','眼科','皮肤科','妇科','儿科'])}
     ${choices('hospital',unique(j.records.map(r=>r.hospital)).slice(0,5),d.hospital)}
     ${other('hospital',d,'医院或体检机构（选填）')}
-    ${other('notes',d,'检查摘要或医嘱（选填）')}
+    ${field('diagnosis',d.diagnosis,'核心诊断或体检结论（选填）','text',160)}
+    ${field('notes',d.notes,'病历摘要、处方用药与医嘱（选填）','text',320)}
     ${d.labs.map(lab)}
     ${action('addLab',html`${icon('plus',18)}添加检验指标`,'soft wide')}`;
 }

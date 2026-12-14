@@ -1,5 +1,5 @@
 import { html, icon, action, ribbon, section, link, segments, field, dayPicker } from './ui.mjs';
-import { range, weekDay, pretty, hasEntry, display, metrics, recentSeries, average, kinds, flagged, bmi, labHistory } from './journal.mjs';
+import { range, weekDay, pretty, hasEntry, display, metrics, recentSeries, average, kinds, flagged, bmi, labHistory, recordFiles } from './journal.mjs';
 
 const tabs = [['today','今天'],['trend','趋势'],['records','病历'],['profile','我的']];
 const tiles = [['symptom','记症状'],['med','记用药'],['record','存病历'],['watch','录数据']];
@@ -82,9 +82,13 @@ export function metricSummary(m) {
 }
 export const symptomRow = item => ribbon(item.name,'symptom',[item.date,item.part,item.duration].filter(Boolean).join(' · '),'symptom',item.id,html`<span class="note">${item.severity}/10</span>`);
 export const medRow = item => ribbon(item.name,'med',[item.dose,item.frequency,item.date].filter(Boolean).join(' · '),'med',item.id,html`<span class="note">${item.active?'在用':'停用'}</span>`);
-export const recordRow = r => ribbon(r.kind+(r.department ? ' · '+r.department : ''),'record',
-  [r.date,r.file?.type,r.labs.length ? r.labs.length+' 项指标':null,r.hospital].filter(Boolean).join(' · '),'record',r.id,
-  flagged(r) && html`<span class="alert">有标记</span>`);
+export const recordRow = r => {
+  const files = recordFiles(r);
+  const fileTag = files.length > 1 ? `${files.length} 份原件` : files[0]?.type;
+  return ribbon(r.kind+(r.department ? ' · '+r.department : ''),'record',
+    [r.date,fileTag,r.diagnosis,r.labs.length ? r.labs.length+' 项指标':null,r.hospital].filter(Boolean).join(' · '),'record',r.id,
+    flagged(r) && html`<span class="alert">有标记</span>`);
+};
 
 
 export function plot(series,selected=null,interactive=false) {
@@ -160,7 +164,9 @@ export function archiveRows(j,s) {
   const query = s.query.trim().toLowerCase();
   const records = j.records.filter(r=>
     (s.filter==='全部' || (s.filter==='有标记'?flagged(r):r.kind===s.filter)) &&
-    [r.kind,r.hospital,r.department,r.notes,r.date,...r.labs.map(l=>l.name)].some(str=>str?.toLowerCase().includes(query)));
+    [r.kind,r.hospital,r.department,r.diagnosis,r.notes,r.date,
+      ...recordFiles(r).flatMap(f=>[f.label,f.name]),
+      ...(r.labs||[]).map(l=>l.name)].some(str=>str?.toLowerCase().includes(query)));
   return html`${section('病历档案',html`<small>共 ${records.length} 份</small>`)}
     <div class="panel">${records.length ? records.map(recordRow) : html`<div class="empty big">
       <span class="tile record">${icon('records',28)}</span>
@@ -188,5 +194,5 @@ function profile(j) {
     <div class="panel padded"><b>外观</b>
       ${segments('theme',['跟随系统','浅色','深色'].map(n=>[n,n]),j.theme)}</div>
     <div class="panel">${ribbon('隐私与存储','safe','本机加密 · 无云端同步','privacy')}</div>
-    <p class="foot">智健档案 1.1.0<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
+    <p class="foot">智健档案 1.2.0<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
 }

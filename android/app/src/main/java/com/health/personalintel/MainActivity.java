@@ -131,6 +131,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String keyStatus() { return analysis.status(); }
         @JavascriptInterface public void setupKey() { runOnUiThread(analysis::setup); }
         @JavascriptInterface public void analyze(String summary) { runOnUiThread(()->analysis.analyze(summary)); }
+        @JavascriptInterface public void extractRecord(String filesJson, String today) {
+            runOnUiThread(()->analysis.extractRecord(filesJson, today));
+        }
         @JavascriptInterface public void cancelAnalysis() { runOnUiThread(analysis::cancel); }
         @JavascriptInterface public void notices() {
             io.execute(()->{
@@ -165,7 +168,10 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                if (!table) intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                if (!table) {
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 launch(intent, table ? TABLE : DOCUMENT);
             });
         }
@@ -197,9 +203,19 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        if (!"content".equals(uri.getScheme())) return;
+        if (result != RESULT_OK || data == null) return;
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (request == DOCUMENT && data.getClipData() != null) {
+            ClipData clip = data.getClipData();
+            for (int i = 0; i < clip.getItemCount() && uris.size() < 8; i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null && "content".equals(u.getScheme())) uris.add(u);
+            }
+        } else if (data.getData() != null && "content".equals(data.getData().getScheme())) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) return;
+        Uri uri = uris.get(0);
         if (request==APPLE) { imports.start(uri); return; }
         io.execute(() -> {
             try {
@@ -211,21 +227,49 @@ public final class MainActivity extends Activity {
                     feedback("模板已保存");
                     return;
                 }
-                byte[] bytes = readBounded(uri, request == TABLE ? 4 : 16);
                 if (request == TABLE) {
+                    byte[] bytes = readBounded(uri, 4);
                     deliver("table", new String(bytes, StandardCharsets.UTF_8));
                 } else if (request == DOCUMENT) {
-                    boolean pdf = new String(bytes, 0, Math.min(5, bytes.length),
-                        StandardCharsets.US_ASCII).equals("%PDF-");
-                    if (!pdf && !Preview.isImage(bytes)) {
-                        feedback("请选择有效的图片或 PDF");
+                    JSONArray staged = new JSONArray();
+                    int skipped = 0;
+                    for (Uri docUri : uris) {
+                        try {
+                            byte[] bytes = readBounded(docUri, 16);
+                            boolean pdf = new String(bytes, 0, Math.min(5, bytes.length),
+                                StandardCharsets.US_ASCII).equals("%PDF-");
+                            if (!pdf && !Preview.isImage(bytes)) { skipped++; continue; }
+                            String id = vault.stage(bytes);
+                            String name = displayName(docUri);
+                            staged.put(new JSONObject()
+                                .put("id", id)
+                                .put("type", pdf ? "PDF" : "图片")
+                                .put("name", name));
+                        } catch (Exception ignored) {
+                            skipped++;
+                        }
+                    }
+                    if (staged.length() == 0) {
+                        feedback("请选择有效的图片或 PDF（单份不超过 16 MB）");
                         return;
                     }
-                    deliver(pdf ? "PDF" : "图片", vault.stage(bytes));
+                    if (skipped > 0) feedback("已添加 " + staged.length() + " 份，跳过 " + skipped + " 份无效或超限文件");
+                    deliver("files", staged.toString());
                 }
             } catch (EOFException e) { feedback(e.getMessage()); }
             catch (Exception e) { feedback("文件处理失败，请检查文件与可用空间"); }
         });
+    }
+
+    private String displayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(
+                uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String name = c.getString(0);
+                if (name != null) return name.length() > 48 ? name.substring(0, 48) : name;
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private byte[] readBounded(Uri uri, int megabytes) throws IOException {

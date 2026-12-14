@@ -29,6 +29,75 @@ final class Preview {
         return options.outWidth > 0 && options.outHeight > 0;
     }
 
+    /** Rasterize an image or up to maxPages PDF pages into bounded JPEG base64 strings for Vision OCR. */
+    static java.util.List<String> rasterizeForOcr(android.content.Context ctx, byte[] bytes, boolean isPdf, int maxPages) throws IOException {
+        java.util.List<String> outList = new java.util.ArrayList<>();
+        if (maxPages <= 0) return outList;
+        if (!isPdf) {
+            BitmapFactory.Options opts = bounds(bytes);
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) throw new IOException("invalid image");
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = 1;
+            while (Math.max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1800) {
+                opts.inSampleSize *= 2;
+            }
+            Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            if (decoded == null) throw new IOException("decode failed");
+            try {
+                outList.add(encodeBitmapToBase64(decoded, 1600));
+            } finally {
+                decoded.recycle();
+            }
+            return outList;
+        }
+        File temp = File.createTempFile("ocr", ".tmp", ctx.getCacheDir());
+        ParcelFileDescriptor fd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_WRITE);
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            if (!temp.delete()) throw new IOException();
+            out.write(bytes);
+            out.flush();
+            try (PdfRenderer renderer = new PdfRenderer(fd)) {
+                int pages = Math.min(renderer.getPageCount(), maxPages);
+                for (int i = 0; i < pages; i++) {
+                    try (PdfRenderer.Page page = renderer.openPage(i)) {
+                        float factor = 1600f / Math.max(1, Math.max(page.getWidth(), page.getHeight()));
+                        int w = Math.max(1, Math.round(factor * page.getWidth()));
+                        int h = Math.max(1, Math.round(factor * page.getHeight()));
+                        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        try {
+                            bmp.eraseColor(Color.WHITE);
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            outList.add(encodeBitmapToBase64(bmp, 1600));
+                        } finally {
+                            bmp.recycle();
+                        }
+                    }
+                }
+            }
+        } finally {
+            fd.close();
+        }
+        return outList;
+    }
+
+    private static String encodeBitmapToBase64(Bitmap src, int maxEdge) throws IOException {
+        int w = src.getWidth(), h = src.getHeight();
+        float scale = Math.max(w, h) > maxEdge ? (maxEdge / (float) Math.max(w, h)) : 1f;
+        int tw = Math.max(1, Math.round(w * scale));
+        int th = Math.max(1, Math.round(h * scale));
+        Bitmap canvasBmp = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565);
+        try {
+            Canvas canvas = new Canvas(canvasBmp);
+            canvas.drawColor(Color.WHITE);
+            canvas.drawBitmap(src, null, new Rect(0, 0, tw, th), new Paint(Paint.FILTER_BITMAP_FLAG));
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            if (!canvasBmp.compress(Bitmap.CompressFormat.JPEG, 82, baos)) throw new IOException("jpeg encode failed");
+            return android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+        } finally {
+            canvasBmp.recycle();
+        }
+    }
+
     private static BitmapFactory.Options bounds(byte[] bytes) {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;

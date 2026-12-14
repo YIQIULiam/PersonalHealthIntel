@@ -12,12 +12,12 @@
 
 ## 功能与数据边界
 
-| 操作 | Android 1.1.0 | iOS 源码 |
+| 操作 | Android 1.2.0 | iOS 源码 |
 | --- | --- | --- |
 | 记录与建档 | 当天感受、症状强度、用药、体征、目标、过敏原与病史，支持历史复用 | 体征分段选择，生活习惯、症状、用药与病史标签，沿用原 SQLite 结构 |
-| 病历 | 图片或 PDF 可直接归档，单份最多 16 MB。支持逐页查看、缩放、检验录入、筛选和同单位数值对比 | 相机、照片、PDF、涂抹遮挡、可选 AI 识别与人工核对。PDF 原始文件留在本机，打码、预览和识别限前 4 页 |
+| 病历 | 支持单次就诊多选上传最多 8 份图片或 PDF（门诊病历、检验单、体检报告、影像、处方归入同一档案，单份上限 16 MB）。支持逐份标注、查看缩放、多模态 API 自动 OCR 识别并回填日期/诊断/处方/检验指标，以及筛选与同单位对比 | 相机、照片、PDF、涂抹遮挡、可选 AI 识别与人工核对。PDF 原始文件留在本机，打码、预览和识别限前 4 页 |
 | 穿戴 | 从 iPhone 扫码接收或在本机选择 Apple 健康 ZIP，也支持 UTF-8 CSV / JSON。7 / 14 / 30 / 90 天图表 | Apple 健康 export.xml、CSV、JSON、单日补录及只读示例预览 |
-| 汇总 | 离线生成就诊摘要。可选用自己的 OpenAI API Key 分析指定数据 | 可离线汇总，另可配置 HTTPS 模型服务用于问答、分析与图片识别 |
+| 汇总 | 离线生成就诊摘要。可选用自己的 OpenAI API Key 结合穿戴指标、症状、病历与处方及检验值综合分析身体情况 | 可离线汇总，另可配置 HTTPS 模型服务用于问答、分析与图片识别 |
 | 存储 | Android Keystore 生成密钥。AES-GCM 分别加密日记和附件，使用应用私有目录，关闭自动备份 | 私有目录保存 SQLite 和附件，Keychain 存放模型配置。在线功能会向所选服务发送相关健康信息 |
 
 两端独立存储，不自动同步。Android 删除某条原始记录时，先前保存的摘要和分析仍独立存在，可在「我的 → 摘要与分析」中删除。iOS 的文本脱敏只在发送前尝试过滤，无法保证识别全部身份信息，聊天原文仍在本机。切换模型服务域名后需为新服务填写对应密钥。旧版已经保存的示例和真实数据可能无法分辨，升级不会自动移除，请按原始资料核对。
@@ -38,7 +38,7 @@ Apple 的指南说明导出内容为 XML。解析器根据 ZIP 内 XML 的 `Heal
 
 ### AI 健康分析
 
-「今天 → AI 健康分析 → 设置密钥」使用个人 OpenAI API Key。选择时间和内容，核对预览，再确认发送。默认只选身体指标和感受分布，症状、检验值、在用药物和基础体征需另选。不会附带原始压缩包、图片、PDF、昵称、备注或完整病历。自填项目仍可能含有身份信息，请先检查。分析结果可自行选择保存。
+「今天 → AI 健康分析 → 设置密钥」使用个人 OpenAI API Key。选择时间和内容，核对预览，再确认发送。支持勾选身体指标、感受分布、症状、病历与处方、检验值、用药与基础体征。综合分析只发送预览文字和分析指令，不发送原始压缩包或原件；单据 OCR 识别仅在你于病历页显式确认后将所选原件渲染为压缩图（最多 6 页）发送提取。自填项目仍可能含有身份信息，请先检查。分析结果可自行选择保存。
 
 安卓使用 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 和 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)，模型为 `gpt-6.3-astra`，推理强度为 `medium`。向 OpenAI 发送预览文字和固定分析指令，设定 `store: false`。API 单独计费，项目需拥有模型访问权限。服务商仍可能保留安全日志，详见 [OpenAI 数据政策](https://developers.openai.com/api/docs/guides/your-data)。
 
@@ -75,7 +75,7 @@ Android 支持中文列名，也支持 JSON 数组或包在 `data`、`records`�
 .\android\build.ps1
 ```
 
-首次构建会根据 `android/web/package-lock.json` 安装依赖。脚本直接调用 Android SDK 编译、对齐和签名。构建完成后，可在 `release/` 找到 `PersonalHealthIntel-Android-1.1.0.apk` 和对应的 SHA-256 校验文件。
+首次构建会根据 `android/web/package-lock.json` 安装依赖。脚本直接调用 Android SDK 编译、对齐和签名。构建完成后，可在 `release/` 找到 `PersonalHealthIntel-Android-1.2.0.apk` 和对应的 SHA-256 校验文件。
 
 1. 通过 USB 文件传输将 APK 复制到手机的 Download 目录。
 2. 在手机文件管理器中打开 APK，核对名称「智健档案」后按系统提示安装。无需开启开发者模式。

@@ -106,11 +106,22 @@ final class Vault {
         Set<String> live = new HashSet<>();
         JSONArray items = state.getJSONArray("records");
         for (int i = 0; i < items.length(); i++) {
-            JSONObject file = items.getJSONObject(i).optJSONObject("file");
-            if (file != null) {
-                String id = file.getString("id");
+            JSONObject rec = items.getJSONObject(i);
+            JSONObject single = rec.optJSONObject("file");
+            if (single != null) {
+                String id = single.getString("id");
                 if (!id.matches("[0-9a-f-]{36}")) throw new JSONException("invalid file ID");
                 live.add(id);
+            }
+            JSONArray files = rec.optJSONArray("files");
+            if (files != null) {
+                for (int k = 0; k < files.length(); k++) {
+                    JSONObject f = files.optJSONObject(k);
+                    if (f == null) continue;
+                    String id = f.getString("id");
+                    if (!id.matches("[0-9a-f-]{36}")) throw new JSONException("invalid file ID");
+                    live.add(id);
+                }
             }
         }
         return live;

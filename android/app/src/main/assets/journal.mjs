@@ -13,7 +13,8 @@ export const byDate = (a,b) => b.date.localeCompare(a.date);
 export const moods = ['很疲惫','有点累','还不错','很舒适','活力满满'];
 export const kinds = ['检验单','体检报告','门诊病历','影像检查','处方','其他'];
 export const flags = ['未标注','正常','偏高','偏低','异常','危急'];
-export const flagged = r => r.labs.some(lab => flags.indexOf(lab.flag) >= 2);
+export const recordFiles = r => Array.isArray(r?.files) && r.files.length ? r.files : (r?.file ? [r.file] : []);
+export const flagged = r => (r.labs || []).some(lab => flags.indexOf(lab.flag) >= 2);
 export const typeLabels = {check:'每日状态',symptom:'症状',med:'用药与补剂',record:'病历',metric:'身体数据',profile:'个人档案',report:'就诊摘要'};
 export const collections = {check:'checkins',symptom:'symptoms',med:'meds',record:'records',metric:'days',report:'reports'};
 export const metrics = {
@@ -71,7 +72,8 @@ export function validate(item, kind, today = dayKey()) {
   if (kind === 'med' && !item.name) throw Error('请按包装填写名称，或选择历史用药');
   if (kind === 'record') {
     if (!item.kind) throw Error('请选择单据类型');
-    if (!item.file && !item.notes && !item.labs.length) throw Error('请添加原件、指标或摘要');
+    if (!recordFiles(item).length && !item.notes && !item.diagnosis && !item.labs.length)
+      throw Error('请添加原件、诊断、指标或摘要');
     if (item.labs.some(l => !l.name || !l.value)) throw Error('请补全指标名称和结果，或移除空行');
   }
   if (kind === 'metric') {
@@ -140,9 +142,9 @@ export function summarize(j, end, count) {
       ['身体数据',observations],
       ['症状记录',complaints.map(s => `${pretty(s.date)} · ${s.name}  ${s.severity}/10 ${s.duration || ''}`)],
       ['病历与标记',records.map(r => {
-        const labs = r.labs.filter(l => flags.indexOf(l.flag) >= 2)
+        const labs = (r.labs || []).filter(l => flags.indexOf(l.flag) >= 2)
           .map(l => `${l.name} ${l.value} ${l.unit || ''}（${l.flag}）`);
-        return [pretty(r.date),r.kind,...labs].join(' · ');
+        return [pretty(r.date),r.kind,r.diagnosis,...labs].filter(Boolean).join(' · ');
       })],
       ['当前在用',active.map(m => [m.name,m.dose,m.frequency].filter(Boolean).join(' · '))],
       ['登记的过敏原',j.profile.allergies || []]

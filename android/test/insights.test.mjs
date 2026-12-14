@@ -42,3 +42,25 @@ test('Apple reimports replace same-night stages, preserve unrelated data and res
   selectApple(m,{today:end},0);
   assert.equal(m.rows.length,2);
 });
+
+test('selected records include multi-file visit diagnosis, prescription notes and lab refs with PII stripped',()=>{
+  const j=emptyJournal();
+  j.records=[{
+    id:'v1',date:end,kind:'门诊病历',department:'内分泌科',
+    diagnosis:'高尿酸血症倾向',
+    notes:'处方用药：别嘌醇 100mg 每日一次；联系 13800138000',
+    files:[
+      {id:'1',type:'图片',label:'门诊病历'},
+      {id:'2',type:'PDF',label:'检验单'},
+      {id:'3',type:'图片',label:'处方'}
+    ],
+    labs:[{name:'尿酸',value:'486',unit:'μmol/L',ref:'208-428',flag:'偏高'}]
+  }];
+  const out=analysisInput(j,end,7,['records','labs']);
+  assert.match(out,/含 3 份单据\(门诊病历\/检验单\/处方\)/);
+  assert.match(out,/诊断：高尿酸血症倾向/);
+  assert.match(out,/处方用药：别嘌醇/);
+  assert.match(out,/参考 208-428/);
+  assert.match(out,/\[已隐藏\]/);
+  assert.doesNotMatch(out,/13800138000/);
+});
