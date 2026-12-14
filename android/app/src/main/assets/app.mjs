@@ -3,7 +3,8 @@ import { renderPage, archiveRows } from './views.mjs';
 import { renderSheet } from './sheets.mjs';
 import { paintOrbit } from './orbit.mjs';
 import { parseWearables, csvTemplate } from './wearable.mjs';
-import { analysisInput, analysisReport } from './insights.mjs';
+import { analysisInput, analysisReport, offlineAnalysis } from './insights.mjs';
+import { inferFromFiles, parseOfflineMedicalText } from './ocr.mjs';
 import { drawCode, selectApple } from './apple.mjs';
 
 const el = selector => document.querySelector(selector);
@@ -53,6 +54,8 @@ function sheet(position) {
     }
     for (const input of overlay.querySelectorAll('[data-input^="extra."]'))
       input.value = modal.extras?.[input.dataset.input] || '';
+    const pasteBox = el('[data-input="ocrPaste"]');
+    if (pasteBox && modal.ocrPasteText != null) pasteBox.value = modal.ocrPasteText;
   }
 }
 function close() {
@@ -169,6 +172,7 @@ function handleInput(node) {
     return;
   }
   if (key==='query') { s.query=node.value; el('#results').innerHTML=archiveRows(j,s); return; }
+  if (key==='ocrPaste') { modal.ocrPasteText = node.value; return; }
   if (key==='series') { s.key=node.value; render(); return; }
   if (key==='viewDate' || key==='date') { setDate(node.value); return; }
   const value = node.value.trim();
@@ -205,6 +209,14 @@ function handleCommand(node) {
       if(text!==el('.summary').textContent) { sheet(0); return notice('内容有更新，请重新核对'); }
       modal.sending=true; modal.error=null;
       sheet(0); return bridge.analyze(text);
+    }
+    case 'offlineAnalyze': {
+      if(modal.kind!=='ai' || modal.sending) return;
+      const text=analysisInput(j,s.today,modal.count,modal.selected);
+      if(!text) return notice('请选择有数据的项目');
+      const reportText=offlineAnalysis(j,s.today,modal.count,modal.selected);
+      modal={kind:'report',item:analysisReport(modal,reportText,s.today,newId(),true),parent:modal.parent};
+      return sheet(0);
     }
     case 'scan':
     case 'appleFile': {
@@ -300,9 +312,56 @@ function handleCommand(node) {
       }
       break;
     }
+    case 'toggleOfflineOcr': {
+      modal.showOfflineOcr = !modal.showOfflineOcr;
+      if (!modal.showOfflineOcr && modal.ocrError) modal.ocrError = null;
+      break;
+    }
+    case 'offlineOcr': {
+      if (modal.kind!=='record') return;
+      const raw = (modal.ocrPasteText || '').trim();
+      if (!raw) return notice('请先在上方粘贴病历或检查单文字');
+      const parsed = parseOfflineMedicalText(raw, s.today);
+      applyOcrPayload(parsed, '本机离线解析');
+      modal.ocrError = null;
+      break;
+    }
     default: return open(cmd,arg);
   }
   sheet();
+}
+
+function applyOcrPayload(res, sourceLabel) {
+  const d = modal.item;
+  const filled = [];
+  if (res.date && res.date <= s.today) { d.date = res.date; filled.push('日期'); }
+  if (res.kind) { d.kind = res.kind; }
+  if (res.hospital) { d.hospital = res.hospital; filled.push('医院'); }
+  if (res.department) { d.department = res.department; }
+  if (res.diagnosis) { d.diagnosis = res.diagnosis; filled.push('诊断'); }
+  const medLine = Array.isArray(res.meds) && res.meds.length
+    ? '处方用药：' + res.meds.map(m => [m.name, m.dose, m.frequency].filter(Boolean).join(' ')).join('；')
+    : '';
+  const mergedNotes = [res.notes, medLine].filter(Boolean).join(' ');
+  if (mergedNotes) { d.notes = mergedNotes.slice(0, 320); filled.push('摘要'); }
+  if (Array.isArray(res.labs) && res.labs.length) {
+    const existingKeys = new Set((d.labs || []).map(l => `${l.name}|${l.value}`));
+    let added = 0;
+    for (const l of res.labs) {
+      const k = `${l.name}|${l.value}`;
+      if (!existingKeys.has(k)) {
+        d.labs.push(l);
+        existingKeys.add(k);
+        added++;
+      }
+    }
+    if (added) filled.push(`${added} 项指标`);
+  }
+  modal.changed = true;
+  const warn = res.partialWarning ? `（${res.partialWarning}）` : '';
+  modal.ocrNotice = filled.length
+    ? `${sourceLabel}已填充：${filled.join('、')}${warn}。请核对原件后点击底部“保存”。`
+    : `${sourceLabel}完成但未检测到可填充字段${warn}，请手动补充。`;
 }
 
 window.receiveFile = (kind,value) => {
@@ -349,44 +408,29 @@ window.receiveFile = (kind,value) => {
     if (kind==='ocrStart') { modal.ocrRunning = true; modal.ocrProgress = value || '正在识别单据…'; modal.ocrError = null; modal.ocrNotice = null; }
     else if (kind==='ocrProgress') { modal.ocrRunning = true; modal.ocrProgress = value; }
     else if (kind==='ocrCancel') { modal.ocrRunning = false; modal.ocrProgress = null; }
-    else if (kind==='ocrError') { modal.ocrRunning = false; modal.ocrProgress = null; modal.ocrError = value; }
+    else if (kind==='ocrError') {
+      modal.ocrRunning = false;
+      modal.ocrProgress = null;
+      modal.ocrError = value;
+      modal.showOfflineOcr = true;
+      const inferred = inferFromFiles(recordFiles(modal.item), s.today);
+      const prefilled = [];
+      if (inferred.date && modal.item.date === s.today) { modal.item.date = inferred.date; prefilled.push('日期'); }
+      if (inferred.kind && !modal.item.kind) { modal.item.kind = inferred.kind; prefilled.push('类型'); }
+      if (prefilled.length) {
+        modal.changed = true;
+        modal.ocrNotice = `已根据文件名自动预填：${prefilled.join('、')}。你可点击“接口与密钥”切换国内直连预设，或直接使用下方“离线文本解析”兜底。`;
+      }
+    }
     else if (kind==='ocrResult') {
       modal.ocrRunning = false;
       modal.ocrProgress = null;
       try {
         const res = JSON.parse(value);
-        const d = modal.item;
-        let filled = [];
-        if (res.date && res.date <= s.today) { d.date = res.date; filled.push('日期'); }
-        if (res.kind && !d.kind) { d.kind = res.kind; }
-        else if (res.kind) { d.kind = res.kind; }
-        if (res.hospital) { d.hospital = res.hospital; filled.push('医院'); }
-        if (res.department) { d.department = res.department; }
-        if (res.diagnosis) { d.diagnosis = res.diagnosis; filled.push('诊断'); }
-        const medLine = Array.isArray(res.meds) && res.meds.length
-          ? '处方用药：' + res.meds.map(m => [m.name, m.dose, m.frequency].filter(Boolean).join(' ')).join('；')
-          : '';
-        const mergedNotes = [res.notes, medLine].filter(Boolean).join(' ');
-        if (mergedNotes) { d.notes = mergedNotes.slice(0, 320); filled.push('摘要'); }
-        if (Array.isArray(res.labs) && res.labs.length) {
-          const existingKeys = new Set((d.labs || []).map(l => `${l.name}|${l.value}`));
-          let added = 0;
-          for (const l of res.labs) {
-            const k = `${l.name}|${l.value}`;
-            if (!existingKeys.has(k)) {
-              d.labs.push(l);
-              existingKeys.add(k);
-              added++;
-            }
-          }
-          if (added) filled.push(`${added} 项指标`);
-        }
-        modal.changed = true;
-        modal.ocrNotice = filled.length
-          ? `已自动填充：${filled.join('、')}。请核对原件后点击底部“保存”。`
-          : '识别完成但未检测到可填充字段，请手动补充。';
+        applyOcrPayload(res, 'AI 自动识别');
       } catch {
-        modal.ocrError = 'OCR 结果解析失败，请重试';
+        modal.ocrError = 'OCR 结果解析失败，请使用下方“离线文本解析”兜底或重试';
+        modal.showOfflineOcr = true;
       }
     }
   } else if (kind==='files') {
@@ -415,7 +459,7 @@ window.receiveFile = (kind,value) => {
     modal.stagedIds.push(value);
     modal.changed = true;
   }
-  sheet(0);
+  sheet(kind === 'ocrProgress' ? undefined : 0);
 };
 window.goBack = () => {
   if (modal) exit();

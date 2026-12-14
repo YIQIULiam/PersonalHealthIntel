@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyJournal,mergeDays} from '../app/src/main/assets/journal.mjs';
-import {analysisInput,analysisReport} from '../app/src/main/assets/insights.mjs';
+import {analysisInput,analysisReport,offlineAnalysis} from '../app/src/main/assets/insights.mjs';
 import {selectApple} from '../app/src/main/assets/apple.mjs';
 
 const end='2025-02-02';
@@ -63,4 +63,25 @@ test('selected records include multi-file visit diagnosis, prescription notes an
   assert.match(out,/参考 208-428/);
   assert.match(out,/\[已隐藏\]/);
   assert.doesNotMatch(out,/13800138000/);
+});
+
+test('offlineAnalysis generates red-flag warning, trend summary and doctor questions without network',()=>{
+  const j=emptyJournal();
+  j.profile={birth:1992,gender:'男',height:175,weight:72,allergies:['青霉素']};
+  j.days[end]={date:end,sleepTotalMins:360,steps:3200,spo2:94};
+  j.symptoms=[{date:end,name:'胸痛',severity:8}];
+  j.meds=[{date:end,name:'阿托伐他汀',dose:'20mg',active:true}];
+  j.records=[{
+    id:'r1',date:end,kind:'体检报告',diagnosis:'高尿酸血症',
+    labs:[{name:'尿酸',value:'512',unit:'μmol/L',ref:'208-428',flag:'偏高'}]
+  }];
+  const report=offlineAnalysis(j,end,14,['body','symptoms','records','labs','meds','profile']);
+  assert.match(report,/就医优先提示/);
+  assert.match(report,/胸痛/);
+  assert.match(report,/尿酸 512/);
+  assert.match(report,/青霉素/);
+  assert.match(report,/下次就医沟通清单/);
+  const wrapped=analysisReport({count:14,selected:['body','records']},report,end,'off-1',true);
+  assert.equal(wrapped.offline,true);
+  assert.match(wrapped.sections[0][0],/本机离线综合分析/);
 });

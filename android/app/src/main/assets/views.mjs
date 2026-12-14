@@ -188,11 +188,11 @@ function profile(j) {
       ${ribbon('用药与补剂','med',`${j.meds.filter(m=>m.active).length} 项在用`,'meds')}
       ${ribbon('摘要与分析','paper',`已保存 ${j.reports.length} 份`,'reports')}
       ${ribbon('导入健康数据','qr',`${Object.keys(j.days).length} 天记录 · iPhone 扫码与文件`,'import')}
-      ${ribbon('AI 健康分析','spark','OpenAI · 管理 API Key','ai')}
+      ${ribbon('AI 健康分析','spark','云端多接口 + 本机离线兜底','ai')}
     </div>
     ${section('偏好设置')}
     <div class="panel padded"><b>外观</b>
       ${segments('theme',['跟随系统','浅色','深色'].map(n=>[n,n]),j.theme)}</div>
     <div class="panel">${ribbon('隐私与存储','safe','本机加密 · 无云端同步','privacy')}</div>
-    <p class="foot">智健档案 1.2.0<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
+    <p class="foot">智健档案 1.2.1<br>用于整理个人健康记录，不能替代医疗诊断。</p>`;
 }

@@ -77,15 +77,26 @@ function record(d,j,s,m) {
     ${files.length > 0 && html`<div class="group">
       ${m?.ocrRunning ? html`<div class="between"><b>${m.ocrProgress || '正在通过多模态 API 识别单据…'}</b>
           ${action('cancelOcr','取消','danger')}</div>
-          ${note('长文档与多份单据将自动分批发送并合并提取结果，请保持页面打开。')}` :
+          ${note('长文档与多份单据将自动分批发送并合并提取结果；如单批失败将自动逐页重试，请保持页面打开。')}` :
         html`<div class="pair">
           ${action('ocrRecord', html`${icon('spark',18)}AI 自动识别并填充`, 'primary')}
-          ${action('setupKey', '设置密钥', 'soft')}
+          ${action('setupKey', '接口与密钥', 'soft')}
         </div>
         ${m?.ocrNotice && note(m.ocrNotice)}
         ${m?.ocrError && html`<p role="alert" class="issue">${m.ocrError}</p>`}
         ${!m?.ocrNotice && !m?.ocrError && note('自动识别本次就诊的全部原件页面（多页自动分批合并），回填日期、医院、诊断、处方与检验指标，回填后请人工核对。')}`}
     </div>`}
+    <div class="group">
+      <div class="between">
+        <h3>离线文本解析（免 API 兜底）</h3>
+        ${action('toggleOfflineOcr', (m?.showOfflineOcr || m?.ocrError) ? '收起' : '展开粘贴', 'link')}
+      </div>
+      ${(m?.showOfflineOcr || m?.ocrError) && html`<div class="fallback-box">
+        ${note('如果 API 网络不可用或报错，可复制医院小程序/微信报告文字，或用 OPPO 小布识屏 / 相册提取文字后粘贴到下方，本机离线自动提取日期、医院、诊断、处方与检验指标。')}
+        <textarea data-input="ocrPaste" rows="5" placeholder="粘贴病历、检查单或处方原文，例如：\n2026-04-10 北京协和医院 内分泌科\n临床诊断：高尿酸血症\n尿酸 486 ↑ μmol/L 208-428">${m?.ocrPasteText || ''}</textarea>
+        ${action('offlineOcr', '本机离线解析并填充', 'primary wide')}
+      </div>`}
+    </div>
     ${pick(d,'department','科室（选填）',['体检中心','内科','外科','全科','口腔科','眼科','皮肤科','妇科','儿科'])}
     ${choices('hospital',unique(j.records.map(r=>r.hospital)).slice(0,5),d.hospital)}
     ${other('hospital',d,'医院或体检机构（选填）')}
@@ -145,9 +156,9 @@ function info(j,s,m) {
     case 'history': return history(j,m);
     case 'meds': return html`${action('med','添加用药或补剂','soft wide')}${j.meds.map(medRow)}`;
     case 'reports': return html`${action('report','生成近期就诊摘要','soft wide')}
-      ${j.reports.map(r=>ribbon((r.analysis?'AI 分析 · ':'就诊摘要 · ')+'近 '+r.count+' 天',r.analysis?'spark':'paper',r.start+' 至 '+r.date,'report',r.id))}`;
+      ${j.reports.map(r=>ribbon((r.offline?'离线分析 · ':r.analysis?'AI 分析 · ':'就诊摘要 · ')+'近 '+r.count+' 天',r.analysis?'spark':'paper',r.start+' 至 '+r.date,'report',r.id))}`;
     case 'report': return html`<b>${m.item.start} 至 ${m.item.date}</b>
-      ${note(m.item.analysis?'AI 可能出错，仅供了解趋势。请与专业医务人员核实，勿据此调整用药。':'根据本机已保存的记录整理，空白项表示没有对应记录。仅供就诊沟通，不能替代诊断。')}
+      ${note(m.item.offline?'由本机离线规则引擎整理，未上传任何数据。仅供了解趋势与就医沟通，不能替代专业医疗诊断。':m.item.analysis?'AI 可能出错，仅供了解趋势。请与专业医务人员核实，勿据此调整用药。':'根据本机已保存的记录整理，空白项表示没有对应记录。仅供就诊沟通，不能替代诊断。')}
       ${m.item.sections.map(([title,lines])=>group(title,lines.length ? lines.map(text=>html`<p class="plain">${text}</p>`) : note('未记录')))}`;
     case 'labs': {
       const groups = labHistory(j.records);

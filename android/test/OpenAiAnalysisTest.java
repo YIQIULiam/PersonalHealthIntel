@@ -62,6 +62,27 @@ public final class OpenAiAnalysisTest {
                 || !merged.getString("diagnosis").contains("血脂轻度偏高"))
             throw new AssertionError("Batch OCR merge failed: " + merged);
 
+        // Multi-provider Config & Chat Completions fallback contract tests
+        OpenAiAnalysis.Config legacyCfg = OpenAiAnalysis.Config.parse("sk-legacy1234567890");
+        if (!"sk-legacy1234567890".equals(legacyCfg.apiKey)
+                || !legacyCfg.isOfficialOpenAi()
+                || !"gpt-6.3-astra".equals(legacyCfg.model))
+            throw new AssertionError("Legacy plaintext key parsing failed");
+
+        OpenAiAnalysis.Config dashCfg = OpenAiAnalysis.Config.parse(
+            new OpenAiAnalysis.Config("sk-dash1234567890", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-max").serialize());
+        if (dashCfg.isOfficialOpenAi() || !"qwen-vl-max".equals(dashCfg.model))
+            throw new AssertionError("Custom provider config roundtrip failed");
+
+        JSONObject chatReq = OpenAiAnalysis.chatBody("sys", "user text", java.util.Arrays.asList("QUJD"), "qwen-vl-max");
+        if (!"qwen-vl-max".equals(chatReq.getString("model"))
+                || chatReq.getJSONArray("messages").length() != 2)
+            throw new AssertionError("Chat completions body invalid");
+
+        String chatResp = "{\"choices\":[{\"message\":{\"content\":\"分析完成\"}}]}";
+        if (!"分析完成".equals(OpenAiAnalysis.chatAnswer(new JSONObject(chatResp))))
+            throw new AssertionError("Chat completions answer parsing failed");
+
         System.out.println("OpenAiAnalysisTest passed");
     }
 }

@@ -23,7 +23,7 @@ $src = "$PSScriptRoot\app\src\main"
 $sign = "$root\signing"
 $out = "$PSScriptRoot\build"
 $dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'release'
-$apk = "$dist\PersonalHealthIntel-Android-1.2.0.apk"
+$apk = "$dist\PersonalHealthIntel-Android-1.2.1.apk"
 foreach ($file in @("$JavaHome\bin\javac.exe","$bt\aapt2.exe","$bt\lib\d8.jar","$bt\lib\apksigner.jar",$platform)) {
     if (!(Test-Path -LiteralPath $file)) { throw "Required tool is missing: $file" }
 }
